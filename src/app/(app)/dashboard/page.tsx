@@ -2,22 +2,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  Minus, Plus, ChevronLeft, ChevronRight, ChevronDown, CandlestickChart, AreaChart,
-  PenLine, Minus as LineIcon, MoveUpRight, GitBranch, SlidersHorizontal, Trash2, Sparkles, Bot, Users,
+  Minus, Plus, ChevronDown, CandlestickChart, AreaChart,
+  PenLine, Minus as LineIcon, MoveUpRight, GitBranch, SlidersHorizontal, Trash2, Sparkles, Bot, Users, Search,
 } from 'lucide-react';
 import { TradingChart, type Tool } from '@/components/chart';
 import { CopyTradeSheet } from '@/components/copy-trade-sheet';
-import { Badge, Button, Modal } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
 import { useUser } from '@/components/user-context';
 import { api, post } from '@/lib/api';
 import { usd } from '@/lib/format';
 import { cn } from '@/lib/cn';
+import { getSocket } from '@/lib/socket';
+import {
+  categoryRank, displaySymbol, formatPrice, isOtc, symbolIcon,
+} from '@/lib/instruments';
 
-type Instrument = { symbol: string; label: string; mode: string; payoutRate: number; minStake: number; maxStake: number; digits: number; price: number };
-
-const FLAGS: Record<string, string> = {
-  'EUR/USD': '🇪🇺🇺🇸', 'GBP/USD': '🇬🇧🇺🇸', 'BTC/USD': '₿', 'ETH/USD': 'Ξ', 'XAU/USD': '🥇', 'USD/KES': '🇺🇸🇰🇪',
+type Instrument = {
+  symbol: string; label: string; category: string; mode: string;
+  payoutRate: number; minStake: number; maxStake: number; digits: number;
+  basePrice: number; isActive: boolean; sortOrder: number;
+  price: number; changePct: number;
 };
+
 const DURATIONS = [5, 15, 30, 60, 300];
 const DUR_LABEL: Record<number, string> = { 5: '5s', 15: '15s', 30: '30s', 60: '1m', 300: '5m' };
 
@@ -30,8 +36,8 @@ const TOTAL_INDICATORS = Object.values(INDICATORS).flat().length;
 export default function DashboardPage() {
   const { account, balance, refresh } = useUser();
   const [instruments, setInstruments] = useState<Instrument[]>([]);
-  const [symbol, setSymbol] = useState('EUR/USD');
-  const [kind, setKind] = useState<'area' | 'candles'>('area');
+  const [symbol, setSymbol] = useState('EUR/USD OTC');
+  const [kind, setKind] = useState<'area' | 'candles'>('candles');
   const [tf, setTf] = useState('1m');
   const [tool, setTool] = useState<Tool>('none');
   const [indicators, setIndicators] = useState<string[]>([]);
@@ -41,19 +47,102 @@ export default function DashboardPage() {
   const [indOpen, setIndOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [symOpen, setSymOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [socialMarkers, setSocialMarkers] = useState(true);
   const [stake, setStake] = useState(10);
   const [duration, setDuration] = useState(5);
   const [busy, setBusy] = useState<'BUY' | 'SELL' | null>(null);
   const [toast, setToast] = useState<{ ok: boolean; msg: string } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const changeRef = useRef<Record<string, number>>({});
+  const liveTicks = useRef<Record<string, number>>({});
+
+  const loadInstruments = useCallback(async () => {
+    try {
+      const list = await api<Instrument[]>('/instruments');
+      setInstruments(list);
+      for (const i of list) {
+        const ref = i.price > 0 && Number.isFinite(i.changePct)
+          ? i.price / (1 + i.changePct / 100)
+          : i.price;
+        if (ref > 0) changeRef.current[i.symbol] = ref;
+      }
+      setSymbol((cur) => (list.some((i) => i.symbol === cur) ? cur : (list[0]?.symbol ?? cur)));
+    } catch { /* ignore */ }
+  }, []);
 
   useEffect(() => {
-    api<Instrument[]>('/instruments').then(setInstruments);
-  }, []);
+    loadInstruments();
+    api<{ socialTradeMarkers: boolean }>('/site-settings')
+      .then((s) => setSocialMarkers(s.socialTradeMarkers !== false))
+      .catch(() => {});
+    try {
+      const saved = window.localStorage.getItem('tx-chart-kind');
+      if (saved === 'area' || saved === 'candles') setKind(saved);
+    } catch { /* ignore */ }
+  }, [loadInstruments]);
+
+  useEffect(() => {
+    const s = getSocket();
+    s.emit('market:subscribeAll');
+    const onTick = (tick: { symbol: string; price: number }) => {
+      liveTicks.current[tick.symbol] = tick.price;
+    };
+    const onInstruments = () => { loadInstruments(); };
+    const onSettings = (p: { socialTradeMarkers?: boolean }) => {
+      if (typeof p?.socialTradeMarkers === 'boolean') setSocialMarkers(p.socialTradeMarkers);
+    };
+    s.on('market:tick', onTick);
+    s.on('instruments:updated', onInstruments);
+    s.on('site-settings:update', onSettings);
+    const iv = setInterval(() => {
+      const ticks = liveTicks.current;
+      if (!Object.keys(ticks).length) return;
+      liveTicks.current = {};
+      setInstruments((prev) => prev.map((i) => {
+        const nextPrice = ticks[i.symbol];
+        if (nextPrice === undefined) return i;
+        const ref = changeRef.current[i.symbol] || i.price / (1 + (i.changePct || 0) / 100) || i.price;
+        if (ref > 0) changeRef.current[i.symbol] = ref;
+        const changePct = ref > 0 ? ((nextPrice - ref) / ref) * 100 : 0;
+        return { ...i, price: nextPrice, changePct };
+      }));
+    }, 800);
+    return () => {
+      clearInterval(iv);
+      s.off('market:tick', onTick);
+      s.off('instruments:updated', onInstruments);
+      s.off('site-settings:update', onSettings);
+      s.emit('market:unsubscribeAll');
+    };
+  }, [loadInstruments]);
 
   const active = instruments.find((i) => i.symbol === symbol);
   const payout = active?.payoutRate ?? 0.82;
   const digits = active?.digits ?? 5;
+
+  const changeKind = (next: 'area' | 'candles') => {
+    setKind(next);
+    try { window.localStorage.setItem('tx-chart-kind', next); } catch { /* ignore */ }
+  };
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return instruments.filter((i) =>
+      !q || i.symbol.toLowerCase().includes(q) || i.label.toLowerCase().includes(q) || i.category.toLowerCase().includes(q));
+  }, [instruments, search]);
+
+  const groups = useMemo(() => {
+    const map = new Map<string, Instrument[]>();
+    for (const i of filtered) {
+      const key = i.category || 'Other';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(i);
+    }
+    return [...map.entries()].sort(
+      (a, b) => categoryRank(a[0]) - categoryRank(b[0]) || a[0].localeCompare(b[0]),
+    );
+  }, [filtered]);
 
   const notify = useCallback((ok: boolean, msg: string) => {
     setToast({ ok, msg });
@@ -65,7 +154,7 @@ export default function DashboardPage() {
     setBusy(direction);
     try {
       await post('/trades', { symbol, direction, stake, durationSeconds: duration, accountType: account });
-      notify(true, `${direction} ${symbol} · ${usd(stake)} · ${DUR_LABEL[duration]}`);
+      notify(true, `${direction} ${displaySymbol(symbol)} · ${usd(stake)} · ${DUR_LABEL[duration]}`);
       await refresh();
     } catch (e) {
       const code = (e as Error).message;
@@ -82,27 +171,82 @@ export default function DashboardPage() {
         <div className="flex items-center gap-2">
           <div className="relative">
             <button
+              aria-label="Select market"
               onClick={() => setSymOpen((v) => !v)}
               className="flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-2.5 text-sm font-semibold"
             >
-              <span className="text-base leading-none">{FLAGS[symbol] ?? '📈'}</span>
-              <span>{symbol}</span>
+              <span className="text-base leading-none">{symbolIcon(symbol)}</span>
+              <span>{displaySymbol(symbol)}</span>
+              {isOtc(symbol, active?.mode) && (
+                <span className="rounded bg-[var(--surface-3)] px-1 text-[9px] font-semibold uppercase text-[var(--muted)]">OTC</span>
+              )}
               <span className="hidden text-[10px] font-medium text-[var(--muted)] sm:inline">· {active?.mode ?? 'OTC'} · LIVE</span>
               <ChevronDown size={14} className="text-[var(--muted)]" />
             </button>
             {symOpen && (
-              <div className="absolute left-0 top-11 z-50 w-64 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-xl">
-                {instruments.map((i) => (
-                  <button
-                    key={i.symbol}
-                    onClick={() => { setSymbol(i.symbol); setSymOpen(false); setPrice(null); }}
-                    className={cn('flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-sm hover:bg-[var(--surface-2)]', i.symbol === symbol && 'bg-[var(--surface-2)] font-semibold')}
-                  >
-                    <span className="flex items-center gap-2"><span>{FLAGS[i.symbol] ?? '📈'}</span>{i.symbol}</span>
-                    <span className="text-[11px] text-[var(--muted)]">{i.mode} · {(i.payoutRate * 100).toFixed(0)}%</span>
-                  </button>
-                ))}
-              </div>
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => { setSymOpen(false); setSearch(''); }}
+                />
+                <div className="absolute left-0 top-11 z-50 w-[min(88vw,360px)] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-xl">
+                  <div className="relative mb-1.5">
+                    <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+                    <input
+                      autoFocus
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Search pair..."
+                      className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-2)] pl-8 pr-2 text-xs outline-none focus:border-[var(--primary)]"
+                    />
+                  </div>
+                  <div className="max-h-[55vh] overflow-y-auto pr-0.5">
+                    {groups.length === 0 && (
+                      <p className="px-2 py-6 text-center text-xs text-[var(--muted)]">No markets match “{search}”.</p>
+                    )}
+                    {groups.map(([category, list]) => (
+                      <div key={category} className="mb-1">
+                        <p className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">
+                          {category}
+                        </p>
+                        {list.map((i) => (
+                          <button
+                            key={i.symbol}
+                            onClick={() => { setSymbol(i.symbol); setSymOpen(false); setSearch(''); setPrice(null); }}
+                            className={cn(
+                              'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--surface-2)]',
+                              i.symbol === symbol && 'bg-[var(--surface-2)]',
+                            )}
+                          >
+                            <span className="w-8 shrink-0 text-center text-base leading-none">{symbolIcon(i.symbol)}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center gap-1.5">
+                                <span className="truncate text-sm font-semibold">{displaySymbol(i.symbol)}</span>
+                                {isOtc(i.symbol, i.mode) && (
+                                  <span className="rounded bg-[var(--surface-3)] px-1 text-[9px] font-semibold uppercase text-[var(--muted)]">OTC</span>
+                                )}
+                              </span>
+                              <span className="block truncate text-[10px] text-[var(--muted)]">{i.label}</span>
+                            </span>
+                            <span className="shrink-0 text-right">
+                              <span className="block text-[11px] font-semibold tabular-nums">{formatPrice(i.price, i.digits)}</span>
+                              <span className={cn(
+                                'block text-[10px] tabular-nums',
+                                (i.changePct ?? 0) >= 0 ? 'text-emerald-500' : 'text-red-500',
+                              )}>
+                                {(i.changePct ?? 0) >= 0 ? '+' : ''}{(i.changePct ?? 0).toFixed(2)}%
+                              </span>
+                            </span>
+                            <span className="shrink-0 rounded-md bg-[var(--primary)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#8a6d00] dark:text-[#ffcc00]">
+                              {(i.payoutRate * 100).toFixed(0)}%
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
             )}
           </div>
           <button onClick={() => setAiOpen(true)} className="chip border-[#0ea5e9]/30 bg-[#0ea5e9]/10 text-[#0284c7] dark:text-[#7dd3fc]">
@@ -120,39 +264,71 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* chart */}
-      <div className="relative min-h-[280px] flex-1 overflow-y-auto border-b border-[var(--border)] bg-[var(--surface)]">
-        <TradingChart
-          symbol={symbol} digits={digits} kind={kind} tf={tf} tool={tool}
-          indicators={indicators} clearSignal={clearSignal} onPrice={setPrice}
-          payout={payout}
-        />
+      {/* chart + toolbar */}
+      <div className="relative flex min-h-[280px] flex-1 flex-col overflow-hidden border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--border)] px-2 py-1.5">
+          <div
+            role="group"
+            aria-label="Chart type"
+            className="flex h-8 shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-0.5"
+          >
+            <button
+              aria-pressed={kind === 'area'}
+              onClick={() => changeKind('area')}
+              className={cn(
+                'flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition',
+                kind === 'area' ? 'bg-[var(--primary)] text-black' : 'text-[var(--muted)] hover:text-[var(--text)]',
+              )}
+            >
+              <AreaChart size={13} /> Line/Area
+            </button>
+            <button
+              aria-pressed={kind === 'candles'}
+              onClick={() => changeKind('candles')}
+              className={cn(
+                'flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition',
+                kind === 'candles' ? 'bg-[var(--primary)] text-black' : 'text-[var(--muted)] hover:text-[var(--text)]',
+              )}
+            >
+              <CandlestickChart size={13} /> Candles
+            </button>
+          </div>
 
-        <div className="absolute right-14 top-2 z-20 flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)]/95 p-1 shadow-sm backdrop-blur">
-          <ToolBtn active={kind === 'candles'} onClick={() => setKind('candles')} title="Candlesticks"><CandlestickChart size={15} /></ToolBtn>
-          <ToolBtn active={kind === 'area'} onClick={() => setKind('area')} title="Area"><AreaChart size={15} /></ToolBtn>
-          <span className="mx-0.5 h-4 w-px bg-[var(--border)]" />
+          <select
+            aria-label="Timeframe"
+            value={tf}
+            onChange={(e) => setTf(e.target.value)}
+            className="h-8 shrink-0 rounded-lg border border-[var(--border)] bg-transparent px-2 text-[11px] text-[var(--muted)] outline-none"
+          >
+            {['5s', '1m', '5m'].map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-[var(--border)]" />
           <ToolBtn active={tool === 'trend'} onClick={() => setTool(tool === 'trend' ? 'none' : 'trend')} title="Trendline"><PenLine size={15} /></ToolBtn>
           <ToolBtn active={tool === 'horizontal'} onClick={() => setTool(tool === 'horizontal' ? 'none' : 'horizontal')} title="Horizontal line"><LineIcon size={15} /></ToolBtn>
           <ToolBtn active={tool === 'ray'} onClick={() => setTool(tool === 'ray' ? 'none' : 'ray')} title="Ray"><MoveUpRight size={15} /></ToolBtn>
           <ToolBtn active={tool === 'fib'} onClick={() => setTool(tool === 'fib' ? 'none' : 'fib')} title="Fib retracement"><GitBranch size={15} /></ToolBtn>
           <ToolBtn onClick={() => setClearSignal((v) => v + 1)} title="Clear drawings"><Trash2 size={15} /></ToolBtn>
-          <span className="mx-0.5 h-4 w-px bg-[var(--border)]" />
-          <button onClick={() => setIndOpen(true)} className="flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]">
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-[var(--border)]" />
+          <button
+            onClick={() => setIndOpen(true)}
+            className="flex h-8 shrink-0 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+          >
             <SlidersHorizontal size={14} /> Indicators
           </button>
-          <select
-            value={tf}
-            onChange={(e) => setTf(e.target.value)}
-            className="h-7 rounded-md border border-[var(--border)] bg-transparent px-1.5 text-[11px] text-[var(--muted)] outline-none"
-          >
-            {['5s', '1m', '5m'].map((t) => <option key={t} value={t}>{t}</option>)}
-          </select>
+        </div>
+
+        <div className="relative min-h-0 flex-1">
+          <TradingChart
+            symbol={symbol} digits={digits} kind={kind} tf={tf} tool={tool}
+            indicators={indicators} clearSignal={clearSignal} onPrice={setPrice}
+            payout={payout} socialMarkers={socialMarkers}
+          />
         </div>
 
         {toast && (
           <div className={cn(
-            'absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg border px-3 py-2 text-xs font-medium shadow-lg',
+            'absolute left-1/2 top-12 z-30 -translate-x-1/2 rounded-lg border px-3 py-2 text-xs font-medium shadow-lg',
             toast.ok ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300',
           )}>
             {toast.msg}
@@ -202,7 +378,7 @@ export default function DashboardPage() {
         open={indOpen} onClose={() => setIndOpen(false)}
         selected={indicators} onChange={setIndicators}
       />
-      <AiModal open={aiOpen} onClose={() => setAiOpen(false)} symbol={symbol} />
+      <AiModal open={aiOpen} onClose={() => setAiOpen(false)} symbol={displaySymbol(symbol)} />
     </div>
   );
 }
@@ -213,7 +389,7 @@ function ToolBtn({ active, onClick, title, children }: { active?: boolean; onCli
       title={title}
       onClick={onClick}
       className={cn(
-        'grid h-7 w-7 place-items-center rounded-md transition',
+        'grid h-8 w-8 shrink-0 place-items-center rounded-lg transition',
         active ? 'bg-[var(--primary)] text-black' : 'text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]',
       )}
     >

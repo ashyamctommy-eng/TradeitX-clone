@@ -9,7 +9,8 @@ import {
 import { useUser } from './user-context';
 import { usd } from '@/lib/format';
 import { cn } from '@/lib/cn';
-import { post } from '@/lib/api';
+import { api, post } from '@/lib/api';
+import { getSocket } from '@/lib/socket';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', sub: 'Overview', icon: LayoutDashboard },
@@ -30,14 +31,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const [switcher, setSwitcher] = useState(false);
   const [dark, setDark] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
 
   useEffect(() => {
     setDark(document.documentElement.classList.contains('dark'));
   }, []);
 
   useEffect(() => {
-    if (!loading && !me) router.replace('/auth');
-  }, [loading, me, router]);
+    if (!loading && !me) {
+      const search = typeof window !== 'undefined' ? window.location.search : '';
+      router.replace(`/auth?next=${encodeURIComponent(`${pathname}${search}`)}`);
+    }
+  }, [loading, me, router, pathname]);
+
+  const meId = me?.id;
+  useEffect(() => {
+    if (!meId) return;
+    api<{ announcement: string }>('/site-settings')
+      .then((s) => setAnnouncement(s.announcement || ''))
+      .catch(() => {});
+    const s = getSocket();
+    const onSettings = (p: { announcement?: string }) => {
+      if (typeof p?.announcement === 'string') setAnnouncement(p.announcement);
+    };
+    s.on('site-settings:update', onSettings);
+    return () => { s.off('site-settings:update', onSettings); };
+  }, [meId]);
 
   useEffect(() => { setDrawer(false); setSwitcher(false); }, [pathname]);
 
@@ -50,7 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     await post('/auth/logout').catch(() => {});
-    router.replace('/auth');
+    router.replace('/');
   };
 
   if (loading) {
@@ -75,14 +94,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Menu size={20} />
             </button>
+            <Link href="/dashboard" className="font-semibold tracking-tight sm:hidden">TradeitX</Link>
           </div>
 
-          <Link href="/dashboard" className="absolute left-1/2 -translate-x-1/2 font-semibold tracking-tight">
+          <Link href="/dashboard" className="absolute left-1/2 hidden -translate-x-1/2 font-semibold tracking-tight sm:block">
             TradeitX
           </Link>
 
           <div className="flex items-center gap-2">
-            <Link href="/dashboard" className="btn btn-primary h-9 px-3 text-sm">Trade Now</Link>
+            <Link href="/dashboard" className="btn btn-primary hidden h-9 px-3 text-sm sm:inline-flex">Trade Now</Link>
             <span className="hidden text-sm text-[var(--muted)] sm:inline">{me.username}</span>
             <button
               onClick={toggleTheme}
@@ -142,6 +162,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
         </div>
       </header>
+
+      {announcement && (
+        <div className="border-b border-[var(--border)] bg-[var(--primary)] px-3 py-2 text-xs font-medium text-black">
+          <div className="mx-auto flex max-w-6xl items-start gap-2">
+            <span className="shrink-0 rounded bg-black/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">Notice</span>
+            <span>{announcement}</span>
+          </div>
+        </div>
+      )}
 
       {children}
 

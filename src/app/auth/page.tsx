@@ -1,17 +1,31 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
-import { post } from '@/lib/api';
+import { api, post } from '@/lib/api';
 import { Button, Field } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
+function safeNextPath(raw: string | null) {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/auth')) return '/dashboard';
+  return raw;
+}
+
 export default function AuthPage() {
   const router = useRouter();
+  const [nextPath, setNextPath] = useState('/dashboard');
   const [tab, setTab] = useState<'signin' | 'signup'>('signin');
   const [form, setForm] = useState({ email: '', password: '', username: '', phoneNumber: '', countryCode: '+254', country: 'KE' });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const target = safeNextPath(params.get('next') || params.get('redirect'));
+    setNextPath(target);
+    // Already signed in? Skip the form and continue to the requested page.
+    api<{ id: string }>('/me').then(() => router.replace(target)).catch(() => {});
+  }, [router]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -19,7 +33,7 @@ export default function AuthPage() {
     try {
       if (tab === 'signin') await post('/auth/login', { email: form.email, password: form.password });
       else await post('/auth/register', form);
-      router.replace('/dashboard');
+      router.replace(nextPath);
       router.refresh();
     } catch (err) {
       const code = (err as Error).message;
@@ -36,7 +50,7 @@ export default function AuthPage() {
     <div className="flex min-h-screen items-center justify-center bg-[#050505] px-4 py-10">
       <div className="w-full max-w-[430px]">
         <div className="mb-6 flex items-center justify-between">
-          <button onClick={() => router.push('/dashboard')} className="flex items-center gap-2 text-sm text-white/50 hover:text-white">
+          <button onClick={() => router.push('/')} className="flex items-center gap-2 text-sm text-white/50 hover:text-white">
             <ArrowLeft size={15} /> Back
           </button>
           <span className="text-xs uppercase tracking-[0.2em] text-white/30">TradeitX</span>

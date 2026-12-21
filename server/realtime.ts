@@ -49,6 +49,9 @@ export function initRealtime(server: Server) {
       socket.emit('market:snapshot', { symbol, price: market.price(symbol) });
     });
 
+    socket.on('market:subscribeAll', () => socket.join('market:all'));
+    socket.on('market:unsubscribeAll', () => socket.leave('market:all'));
+
     socket.on('support:join', (ticketId: string) => socket.join(`ticket:${ticketId}`));
 
     socket.on('ai:subscribe', () => {
@@ -61,7 +64,9 @@ export function initRealtime(server: Server) {
   });
 
   market.subscribe((symbol, price, prev) => {
-    io?.to(`market:${symbol}`).emit('market:tick', { symbol, price, prev, t: Date.now() });
+    const payload = { symbol, price, prev, t: Date.now() };
+    io?.to(`market:${symbol}`).emit('market:tick', payload);
+    io?.to('market:all').emit('market:tick', payload);
   });
 
   return io;
@@ -77,4 +82,8 @@ export function emitAdmin(event: string, payload: unknown) {
 
 export function emitTicket(ticketId: string, event: string, payload: unknown) {
   io?.to(`ticket:${ticketId}`).emit(event, payload);
+}
+
+export function emitAll(event: string, payload: unknown) {
+  io?.emit(event, payload);
 }

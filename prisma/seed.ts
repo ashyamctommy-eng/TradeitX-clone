@@ -179,16 +179,54 @@ async function main() {
     }
   }
 
+  // Market catalogue. Seeded rows are only created when missing so admin
+  // edits (payouts, stakes, symbols, active flags) survive every release.
   const instr = [
-    { symbol: 'EUR/USD', label: 'Euro / US Dollar', mode: 'OTC', basePrice: 1.0852, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 1 },
-    { symbol: 'GBP/USD', label: 'British Pound / US Dollar', mode: 'OTC', basePrice: 1.2714, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 2 },
-    { symbol: 'BTC/USD', label: 'Bitcoin / US Dollar', mode: 'LIVE', basePrice: 67420, payoutRate: 0.85, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 3 },
-    { symbol: 'ETH/USD', label: 'Ethereum / US Dollar', mode: 'LIVE', basePrice: 3284.5, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 4 },
-    { symbol: 'XAU/USD', label: 'Gold / US Dollar', mode: 'OTC', basePrice: 2338.7, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 5 },
-    { symbol: 'USD/KES', label: 'US Dollar / Kenyan Shilling', mode: 'OTC', basePrice: 129.35, payoutRate: 0.8, minStake: 1, maxStake: 500, isActive: true, digits: 3, sortOrder: 6 },
+    // OTC pairs
+    { symbol: 'EUR/USD OTC', label: 'Euro / US Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 1.0852, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 1 },
+    { symbol: 'GBP/USD OTC', label: 'British Pound / US Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 1.2714, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 2 },
+    { symbol: 'AUD/CAD OTC', label: 'Australian Dollar / Canadian Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 0.92156, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 3 },
+    { symbol: 'NZD/CAD OTC', label: 'New Zealand Dollar / Canadian Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 0.81445, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 4 },
+    { symbol: 'EUR/AUD OTC', label: 'Euro / Australian Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 1.64723, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 5 },
+    { symbol: 'GBP/AUD OTC', label: 'British Pound / Australian Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 1.92568, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 6 },
+    { symbol: 'EUR/CAD OTC', label: 'Euro / Canadian Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 1.51789, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 7 },
+    { symbol: 'USD/JPY OTC', label: 'US Dollar / Japanese Yen OTC', category: 'OTC', mode: 'OTC', basePrice: 154.28, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 3, sortOrder: 8 },
+    { symbol: 'GBP/JPY OTC', label: 'British Pound / Japanese Yen OTC', category: 'OTC', mode: 'OTC', basePrice: 198.42, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 3, sortOrder: 9 },
+    { symbol: 'AUD/USD OTC', label: 'Australian Dollar / US Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 0.65842, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 10 },
+    { symbol: 'USD/CAD OTC', label: 'US Dollar / Canadian Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 1.37125, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 11 },
+    { symbol: 'EUR/JPY OTC', label: 'Euro / Japanese Yen OTC', category: 'OTC', mode: 'OTC', basePrice: 167.45, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 3, sortOrder: 12 },
+    // FX majors
+    { symbol: 'EUR/USD', label: 'Euro / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 1.0852, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 13 },
+    { symbol: 'GBP/USD', label: 'British Pound / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 1.2714, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 14 },
+    { symbol: 'USD/CHF', label: 'US Dollar / Swiss Franc', category: 'Forex', mode: 'LIVE', basePrice: 0.8842, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 15 },
+    { symbol: 'NZD/USD', label: 'New Zealand Dollar / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 0.6084, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 16 },
+    { symbol: 'EUR/GBP', label: 'Euro / British Pound', category: 'Forex', mode: 'LIVE', basePrice: 0.8536, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 17 },
+    { symbol: 'AUD/JPY', label: 'Australian Dollar / Japanese Yen', category: 'Forex', mode: 'LIVE', basePrice: 101.56, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 3, sortOrder: 18 },
+    { symbol: 'USD/KES', label: 'US Dollar / Kenyan Shilling', category: 'Forex', mode: 'OTC', basePrice: 129.35, payoutRate: 0.8, minStake: 1, maxStake: 500, isActive: true, digits: 3, sortOrder: 19 },
+    // Crypto
+    { symbol: 'BTC/USD', label: 'Bitcoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 67420, payoutRate: 0.85, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 20 },
+    { symbol: 'ETH/USD', label: 'Ethereum / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 3284.5, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 21 },
+    { symbol: 'SOL/USD', label: 'Solana / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 142.8, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 22 },
+    { symbol: 'XRP/USD', label: 'XRP / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 0.524, payoutRate: 0.83, minStake: 1, maxStake: 2500, isActive: true, digits: 4, sortOrder: 23 },
+    { symbol: 'LTC/USD', label: 'Litecoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 84.2, payoutRate: 0.83, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 24 },
+    { symbol: 'BNB/USD', label: 'BNB / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 592.4, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 25 },
+    { symbol: 'DOGE/USD', label: 'Dogecoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 0.1482, payoutRate: 0.82, minStake: 1, maxStake: 2500, isActive: true, digits: 5, sortOrder: 26 },
+    // Commodities
+    { symbol: 'XAU/USD', label: 'Gold / US Dollar', category: 'Commodities', mode: 'LIVE', basePrice: 2338.7, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 27 },
+    { symbol: 'XAG/USD', label: 'Silver / US Dollar', category: 'Commodities', mode: 'LIVE', basePrice: 27.85, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 3, sortOrder: 28 },
+    { symbol: 'WTI/USD', label: 'Crude Oil WTI / US Dollar', category: 'Commodities', mode: 'LIVE', basePrice: 78.42, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 29 },
+    // Stocks
+    { symbol: 'AAPL/USD', label: 'Apple Inc.', category: 'Stocks', mode: 'LIVE', basePrice: 214.35, payoutRate: 0.78, minStake: 1, maxStake: 1500, isActive: true, digits: 2, sortOrder: 30 },
+    { symbol: 'TSLA/USD', label: 'Tesla Inc.', category: 'Stocks', mode: 'LIVE', basePrice: 248.6, payoutRate: 0.78, minStake: 1, maxStake: 1500, isActive: true, digits: 2, sortOrder: 31 },
+    { symbol: 'NVDA/USD', label: 'NVIDIA Corp.', category: 'Stocks', mode: 'LIVE', basePrice: 128.45, payoutRate: 0.78, minStake: 1, maxStake: 1500, isActive: true, digits: 2, sortOrder: 32 },
+    // Indices
+    { symbol: 'SPX500/USD', label: 'US 500 Index', category: 'Indices', mode: 'LIVE', basePrice: 5432.1, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 33 },
+    { symbol: 'US100/USD', label: 'US Tech 100 Index', category: 'Indices', mode: 'LIVE', basePrice: 19845.2, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 34 },
+    { symbol: 'GER40/USD', label: 'Germany 40 Index', category: 'Indices', mode: 'LIVE', basePrice: 18432.6, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 35 },
   ];
   for (const i of instr) {
-    await prisma.instrument.upsert({ where: { symbol: i.symbol }, update: i, create: i });
+    const existing = await prisma.instrument.findUnique({ where: { symbol: i.symbol } });
+    if (!existing) await prisma.instrument.create({ data: i });
   }
 
   if (trader) {
@@ -211,7 +249,7 @@ async function main() {
     }
   }
 
-  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '1' }, create: { key: 'seed_version', value: '1' } });
+  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '2' }, create: { key: 'seed_version', value: '2' } });
 
   console.log('Seed complete');
   console.log(`  admin : ${adminEmail} (password from SEED_ADMIN_PASSWORD)`);

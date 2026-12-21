@@ -5,6 +5,7 @@ import { prisma } from '../db.js';
 import { COOKIE, signToken, requireUser, sessionCookieOptions, clearSessionCookieOptions } from '../auth.js';
 import { ensureBalances, getBalances } from '../money.js';
 import { market } from '../market.js';
+import { getAppSettings, getPublicSettings } from '../services/appSettings.js';
 
 const creds = z.object({ email: z.string().email(), password: z.string().min(6) });
 
@@ -32,7 +33,8 @@ export async function authRoutes(app: FastifyInstance) {
         country: body.country,
       },
     });
-    await ensureBalances(profile.id);
+    const settings = await getAppSettings();
+    await ensureBalances(profile.id, settings.demoStartingBalance);
     await prisma.autoTradeConfig.create({ data: { userId: profile.id } });
 
     reply.setCookie(COOKIE, signToken(profile.id), sessionCookieOptions());
@@ -89,6 +91,12 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.get('/instruments', async () =>
-    market.configs().map((c) => ({ ...c, price: market.price(c.symbol) })),
+    market.configs().map((c) => ({
+      ...c,
+      price: market.price(c.symbol),
+      changePct: Number(market.changePct(c.symbol).toFixed(4)),
+    })),
   );
+
+  app.get('/site-settings', async () => getPublicSettings());
 }

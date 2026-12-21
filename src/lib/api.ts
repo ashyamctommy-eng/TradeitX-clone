@@ -11,7 +11,7 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
+    headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...(init?.headers || {}) },
     ...init,
   });
   const text = await res.text();
@@ -28,3 +28,6 @@ export const put = <T,>(path: string, body: unknown) =>
 
 export const patch = <T,>(path: string, body: unknown) =>
   api<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+
+export const del = <T,>(path: string) =>
+  api<T>(path, { method: 'DELETE' });

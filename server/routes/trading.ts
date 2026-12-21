@@ -17,12 +17,15 @@ export async function tradingRoutes(app: FastifyInstance) {
     return out;
   });
 
-  app.get('/prices/:symbol/history', async (req) => {
+  app.get('/prices/:symbol/history', async (req, reply) => {
     const { symbol } = req.params as { symbol: string };
+    const decoded = decodeURIComponent(symbol);
+    const cfg = market.config(decoded);
+    if (!cfg || !cfg.isActive) return reply.code(404).send({ error: 'INSTRUMENT_NOT_FOUND' });
     const q = req.query as { tf?: string };
     const map: Record<string, number> = { '5s': 5, '15s': 15, '30s': 30, '1m': 60, '5m': 300 };
     const seconds = map[q.tf ?? '1m'] ?? 60;
-    return { symbol: decodeURIComponent(symbol), tf: q.tf ?? '1m', candles: market.candles(decodeURIComponent(symbol), seconds) };
+    return { symbol: decoded, tf: q.tf ?? '1m', candles: market.candles(decoded, seconds) };
   });
 
   app.get('/trades', { preHandler: requireUser }, async (req) => {

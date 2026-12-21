@@ -5,8 +5,10 @@ import { startEngines } from './engine.js';
 import { startTelegramPolling } from './telegram.js';
 import { approveWithdrawal, completeWithdrawal, declineWithdrawal } from './services/treasury.js';
 import { creditDeposit } from './services/deposits.js';
+import { market } from './market.js';
 
 async function main() {
+  await market.reload();
   const app = await buildApiApp();
   initRealtime(app.server);
 

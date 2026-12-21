@@ -237,7 +237,7 @@ function buildPanes(candles: Candle[], selected: string[]): PaneDef[] {
 /* ------------------------------------------------------------------ */
 
 export function TradingChart({
-  symbol, digits, kind, tf, tool, indicators, clearSignal, onPrice, payout,
+  symbol, digits, kind, tf, tool, indicators, clearSignal, onPrice, payout, socialMarkers = true,
 }: {
   symbol: string;
   digits: number;
@@ -248,6 +248,7 @@ export function TradingChart({
   clearSignal: number;
   onPrice?: (p: number) => void;
   payout?: number;
+  socialMarkers?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -495,7 +496,7 @@ export function TradingChart({
         <div className="pointer-events-none absolute bottom-2 left-2 z-10 text-[10px] text-[var(--muted-2)]">
           {pendingRef.current ? 'Click second point to finish drawing' : 'Drag to explore'}
         </div>
-        <SocialMarkers payout={payout} />
+        {socialMarkers && <SocialMarkers payout={payout} />}
       </div>
 
       {panes.map((pane) => (
@@ -648,6 +649,7 @@ export function SocialMarkers({ payout }: { payout?: number }) {
       {items.map((m) => (
         <div
           key={m.id}
+          data-testid="social-marker"
           className="pointer-events-none absolute z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)]/95 px-1.5 py-1 text-[10px] font-semibold shadow-md backdrop-blur"
           style={{ top: `${m.top}%`, left: `${m.left}%` }}
         >

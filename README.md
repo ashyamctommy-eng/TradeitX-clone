@@ -72,8 +72,10 @@ tradeitx-platform/
 
 | Route | Purpose |
 |---|---|
-| `/auth` | Sign in / sign up |
-| `/dashboard` | Terminal: 105 px header, area/candle chart, 22 indicators, drawing tools, social feed, SELL/BUY ticket, R/D switcher |
+| `/` | Public landing page (hero, steps, feature cards, guides, FAQ, footer) with signed-out CTAs routed through `/auth?next=/dashboard` |
+| `/auth` | Sign in / sign up; honours `next` / `redirect` and returns to the requested app route |
+| `/blog` · `/contact` · `/terms` | Public journal, support contact and terms/risk pages |
+| `/dashboard` | Terminal: 105 px header, DB-backed grouped market picker, Line/Area + candles toggle (default candles), 22 indicators, drawing tools, social feed, SELL/BUY ticket, R/D switcher |
 | `/auto-trade` | DB-backed strategies, config, `ai:telemetry` stream, radial gauges, history |
 | `/finances` | Balances, deposit/withdraw, recent activity |
 | `/transactions` | Filters + CSV export |
@@ -83,7 +85,7 @@ tradeitx-platform/
 | `/mpesa-status` | STK polling screen |
 | `/profile` | Personal + Finances tabs |
 | `/support` | New / Current / Past tickets, live chat |
-| `/brabicana` | Users, balances, flags, deposit queue, withdrawal approvals, instruments, gateways, support desk, Telegram |
+| `/brabicana` | Users, balances, flags, deposit queue, withdrawal approvals, full instrument CRUD (categories, live reload), platform settings, gateways, support desk, Telegram |
 | `/admin` | 404 |
 
 ---
@@ -96,8 +98,8 @@ tradeitx-platform/
   - *Overlays*: EMA 20, SMA 50, SMA 200, Bollinger Bands, Ichimoku Cloud, Parabolic SAR, VWAP, SuperTrend, Donchian Channels.
   - *Sub-panes*: RSI 14, MACD (with histogram), Stochastic, CCI, Williams %R, Momentum, ROC, Ultimate Oscillator, ATR, ADX (+DI/−DI), OBV, MFI, Aroon.
 - Drawing tools: trendline, horizontal line, ray, Fibonacci retracement, clear.
-- Simulated social trade markers, live price badges, symmetric `SELL 82%` / `BUY 82%` ticket, $1 stake stepping, 5 s → 5 m durations.
-- Real ⇄ Demo account switcher; demo starts at $10,000.
+- Simulated social trade markers (can be disabled in admin settings), live price badges, symmetric `SELL 82%` / `BUY 82%` ticket, $1 stake stepping, 5 s → 5 m durations.
+- Real ⇄ Demo account switcher; demo starts at $10,000 by default (configurable for new registrations in admin settings).
 
 ### Auto-trading
 - Strategies stored in **`AiStrategy`** (`Alpha Scalper AI`, `Neural Forex Grid`, `Crypto Momentum v4`, `Gold Volatility Hunter`).
@@ -113,7 +115,7 @@ tradeitx-platform/
 - `ENABLE_LIVE_PAYMENTS=false` disables all real money movement; without gateway keys the M-Pesa and crypto flows fall back to a clearly labelled simulator.
 
 ### Admin & Telegram
-- `/brabicana`: user search, credit/debit, freeze, KYC flag, deposit queue, withdrawal approvals (approve / complete / decline with codes), instrument parameters, support desk.
+- `/brabicana`: user search, credit/debit, freeze, KYC flag, deposit queue, withdrawal approvals (approve / complete / decline with codes), full instrument management (add/edit/rename/disable/delete, categories, payouts, stakes, digits, sort order, live reload from DB), platform settings (announcement banner, demo starting balance, new-instrument defaults, social marker toggle), support desk.
 - **Gateways**: PalPluss key + Live/Sandbox, deposit/withdraw rates, wallet balance + top-up, channel manager, connection test; NOWPayments key, IPN secret, coin toggles, test.
 - **Telegram**: outbound alerts with inline Approve / Decline / Mark completed / Confirm received, long-polling callbacks, and a broadcast composer with `📡 Broadcast`. Without a token the same events render in the in-app mirror feed.
 

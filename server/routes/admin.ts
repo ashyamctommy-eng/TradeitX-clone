@@ -8,7 +8,8 @@ import { creditDeposit, settleCryptoInvoice } from '../services/deposits.js';
 import { emitUser, emitTicket, emitAdmin, emitAll } from '../realtime.js';
 import { pushTelegramEvent } from '../telegram.js';
 import { market, normalizeFeed, defaultFeedSymbol } from '../market.js';
-import { getAppSettings, saveAppSettings } from '../services/appSettings.js';
+import { getAppSettings, saveAppSettings, getPublicSettings } from '../services/appSettings.js';
+import { normalizeHex } from '../../src/lib/site-settings.js';
 import {
   getGatewaySettings, savePalPluss, saveNowPayments, maskKey, palplussEnabled,
 } from '../services/gatewaySettings.js';
@@ -315,14 +316,29 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/admin/settings', async () => getAppSettings());
 
   app.put('/admin/settings', async (req, reply) => {
-    const body = z.object({
+    const schema = z.object({
       announcement: z.string().max(280).optional(),
       demoStartingBalance: z.number().min(0).max(1_000_000).optional(),
       defaultPayoutRate: z.number().min(0.1).max(0.95).optional(),
       defaultMinStake: z.number().positive().max(1_000_000).optional(),
       defaultMaxStake: z.number().positive().max(1_000_000).optional(),
       socialTradeMarkers: z.boolean().optional(),
-    }).parse(req.body);
+      minDeposit: z.number().positive().max(1_000_000).optional(),
+      siteName: z.string().trim().min(1).max(60).optional(),
+      supportEmail: z.string().trim().email().max(120).optional(),
+      tagline: z.string().trim().max(160).optional(),
+      accentColor: z.string().trim().max(32).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'INVALID_SETTINGS', issues: parsed.error.flatten().fieldErrors });
+    }
+    const body = parsed.data;
+
+    const accentColor = body.accentColor !== undefined ? normalizeHex(body.accentColor) : undefined;
+    if (accentColor === null) {
+      return reply.code(400).send({ error: 'INVALID_ACCENT_COLOR' });
+    }
 
     const current = await getAppSettings();
     const nextMin = body.defaultMinStake ?? current.defaultMinStake;
@@ -336,11 +352,13 @@ export async function adminRoutes(app: FastifyInstance) {
       ...(body.defaultMinStake !== undefined ? { defaultMinStake: body.defaultMinStake } : {}),
       ...(body.defaultMaxStake !== undefined ? { defaultMaxStake: body.defaultMaxStake } : {}),
       ...(body.socialTradeMarkers !== undefined ? { socialTradeMarkers: body.socialTradeMarkers } : {}),
+      ...(body.minDeposit !== undefined ? { minDeposit: body.minDeposit } : {}),
+      ...(body.siteName !== undefined ? { siteName: body.siteName.trim() } : {}),
+      ...(body.supportEmail !== undefined ? { supportEmail: body.supportEmail.trim().toLowerCase() } : {}),
+      ...(body.tagline !== undefined ? { tagline: body.tagline.trim() } : {}),
+      ...(accentColor ? { accentColor } : {}),
     });
-    emitAll('site-settings:update', {
-      announcement: saved.announcement,
-      socialTradeMarkers: saved.socialTradeMarkers,
-    });
+    emitAll('site-settings:update', await getPublicSettings());
     return saved;
   });
 

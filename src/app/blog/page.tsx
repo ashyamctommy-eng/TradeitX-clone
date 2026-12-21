@@ -1,10 +1,14 @@
 import type { Metadata } from 'next';
 import { MarketingShell } from '@/components/marketing-shell';
+import { getPublicSettings } from '../../../server/services/appSettings';
 
-export const metadata: Metadata = {
-  title: 'Journal — TradeitX',
-  description: 'Short, honest notes on chart reading, practice and position sizing.',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getPublicSettings();
+  return {
+    title: `Journal — ${settings.siteName}`,
+    description: 'Short, honest notes on chart reading, practice and position sizing.',
+  };
+}
 
 const POSTS = [
   {
@@ -24,23 +28,24 @@ const POSTS = [
   },
 ];
 
-export default function BlogPage() {
+export default async function BlogPage() {
+  const settings = await getPublicSettings();
   return (
     <MarketingShell eyebrow="JOURNAL" title="Notes from the trading desk.">
       <div className="grid gap-4 sm:grid-cols-2">
         {POSTS.map((post) => (
           <article key={post.title} className="rounded-2xl border border-white/10 bg-[#0d0d0f] p-5">
-            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#FFCC00]">{post.tag}</p>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--primary-on-dark)]">{post.tag}</p>
             <h2 className="mt-2 text-lg font-semibold leading-snug text-white">{post.title}</h2>
             <p className="mt-3 text-sm leading-relaxed text-white/55">{post.body}</p>
           </article>
         ))}
-        <article className="rounded-2xl border border-[#FFCC00]/25 bg-[#FFCC00]/10 p-5 sm:col-span-2">
-          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#FFCC00]">LIVE MARKETS, CLEAR PRICING</p>
+        <article className="rounded-2xl border border-[var(--primary-border)] bg-[var(--primary-soft)] p-5 sm:col-span-2">
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--primary-on-dark)]">LIVE MARKETS, CLEAR PRICING</p>
           <h2 className="mt-2 text-lg font-semibold text-white">Live feeds, built into the dashboard.</h2>
           <p className="mt-3 text-sm leading-relaxed text-white/60">
             Crypto prices stream from Binance and FX and metals quotes stream from Swissquote, while OTC pairs run on
-            TradeitX&apos;s own pricing engine. Deposits and withdrawals follow the payment methods enabled for your
+            {settings.siteName}&apos;s own pricing engine. Deposits and withdrawals follow the payment methods enabled for your
             account.
           </p>
         </article>

@@ -5,6 +5,7 @@ import { ArrowLeft } from 'lucide-react';
 import { api, post } from '@/lib/api';
 import { Button, Field } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { useSiteSettings } from '@/components/site-settings-context';
 
 function safeNextPath(raw: string | null) {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/auth')) return '/dashboard';
@@ -13,6 +14,7 @@ function safeNextPath(raw: string | null) {
 
 export default function AuthPage() {
   const router = useRouter();
+  const { settings } = useSiteSettings();
   const [nextPath, setNextPath] = useState('/dashboard');
   const [tab, setTab] = useState<'signin' | 'signup'>('signin');
   const [form, setForm] = useState({ email: '', password: '', username: '', phoneNumber: '', countryCode: '+254', country: 'KE' });
@@ -40,7 +42,7 @@ export default function AuthPage() {
       setError(
         code === 'INVALID_CREDENTIALS' ? 'Email or password is incorrect.'
           : code === 'EMAIL_TAKEN' ? 'An account with that email already exists.'
-          : code === 'ACCOUNT_FROZEN' ? 'This account is frozen. Contact support.'
+          : code === 'ACCOUNT_FROZEN' ? `This account is frozen. Contact support at ${settings.supportEmail}.`
           : code,
       );
     } finally { setBusy(false); }
@@ -53,7 +55,7 @@ export default function AuthPage() {
           <button onClick={() => router.push('/')} className="flex items-center gap-2 text-sm text-white/50 hover:text-white">
             <ArrowLeft size={15} /> Back
           </button>
-          <span className="text-xs uppercase tracking-[0.2em] text-white/30">TradeitX</span>
+          <span className="text-xs uppercase tracking-[0.2em] text-white/30">{settings.siteName}</span>
         </div>
 
         <div className="rounded-2xl border border-white/10 bg-[#0d0d0f] p-6 shadow-2xl">
@@ -66,7 +68,7 @@ export default function AuthPage() {
                 onClick={() => { setTab(t); setError(null); }}
                 className={cn(
                   'rounded-md py-2 text-sm font-medium transition',
-                  tab === t ? 'bg-[#FFCC00] text-black' : 'text-white/60 hover:text-white',
+                  tab === t ? 'bg-[var(--primary)] text-[var(--primary-ink)]' : 'text-white/60 hover:text-white',
                 )}
               >
                 {t === 'signin' ? 'Sign In' : 'Sign Up'}
@@ -109,6 +111,9 @@ export default function AuthPage() {
 
           <p className="mt-4 text-center text-[11px] leading-relaxed text-white/30">
             Live market data · Crypto, FX &amp; metals · Secure account access
+          </p>
+          <p className="mt-2 text-center text-[11px] text-white/30">
+            Need help? <a href={`mailto:${settings.supportEmail}`} className="text-[var(--primary-on-dark)] hover:underline">{settings.supportEmail}</a>
           </p>
         </div>
       </div>

@@ -38,7 +38,7 @@ function Inner() {
   return (
     <div className="mx-auto max-w-lg px-4 py-10">
       <Card className="p-6 text-center">
-        <div className={`mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full ${done ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : failed ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-[var(--primary)]/15 text-[#8a6d00] dark:text-[#ffcc00]'}`}>
+        <div className={`mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full ${done ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : failed ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-[var(--primary-soft)] text-[var(--primary-text)]'}`}>
           {done ? <CheckCircle2 size={26} /> : failed ? <XCircle size={26} /> : <Smartphone size={26} />}
         </div>
         <h1 className="text-lg font-semibold">

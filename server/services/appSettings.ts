@@ -1,4 +1,9 @@
-import { prisma } from '../db.js';
+import { prisma } from '../db';
+import {
+  DEFAULT_ACCENT,
+  DEFAULT_PUBLIC_SETTINGS,
+  normalizeHex,
+} from '../../src/lib/site-settings';
 
 export type AppSettings = {
   announcement: string;
@@ -7,6 +12,11 @@ export type AppSettings = {
   defaultMinStake: number;
   defaultMaxStake: number;
   socialTradeMarkers: boolean;
+  minDeposit: number;
+  siteName: string;
+  supportEmail: string;
+  tagline: string;
+  accentColor: string;
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -16,6 +26,11 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultMinStake: 1,
   defaultMaxStake: 1000,
   socialTradeMarkers: true,
+  minDeposit: DEFAULT_PUBLIC_SETTINGS.minDeposit,
+  siteName: DEFAULT_PUBLIC_SETTINGS.siteName,
+  supportEmail: DEFAULT_PUBLIC_SETTINGS.supportEmail,
+  tagline: DEFAULT_PUBLIC_SETTINGS.tagline,
+  accentColor: DEFAULT_ACCENT,
 };
 
 export const SETTING_KEYS: Record<keyof AppSettings, string> = {
@@ -25,6 +40,11 @@ export const SETTING_KEYS: Record<keyof AppSettings, string> = {
   defaultMinStake: 'instrument.defaultMinStake',
   defaultMaxStake: 'instrument.defaultMaxStake',
   socialTradeMarkers: 'ui.socialTradeMarkers',
+  minDeposit: 'payments.minDeposit',
+  siteName: 'site.name',
+  supportEmail: 'site.supportEmail',
+  tagline: 'site.tagline',
+  accentColor: 'site.accentColor',
 };
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -38,6 +58,17 @@ function parseNumber(raw: string | undefined, fallback: number, min: number, max
 function parseBool(raw: string | undefined, fallback: boolean) {
   if (raw === undefined) return fallback;
   return raw === 'true' || raw === '1';
+}
+
+function parseString(raw: string | undefined, fallback: string, maxLength: number) {
+  if (raw === undefined) return fallback;
+  return raw.trim().slice(0, maxLength);
+}
+
+function parseEmail(raw: string | undefined, fallback: string) {
+  if (raw === undefined) return fallback;
+  const value = raw.trim().toLowerCase().slice(0, 120);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : fallback;
 }
 
 export async function getAppSettings(): Promise<AppSettings> {
@@ -67,6 +98,14 @@ export async function getAppSettings(): Promise<AppSettings> {
       map.get(SETTING_KEYS.socialTradeMarkers),
       DEFAULT_APP_SETTINGS.socialTradeMarkers,
     ),
+    minDeposit: parseNumber(
+      map.get(SETTING_KEYS.minDeposit),
+      DEFAULT_APP_SETTINGS.minDeposit, 0.01, 1_000_000,
+    ),
+    siteName: parseString(map.get(SETTING_KEYS.siteName), DEFAULT_APP_SETTINGS.siteName, 60) || DEFAULT_APP_SETTINGS.siteName,
+    supportEmail: parseEmail(map.get(SETTING_KEYS.supportEmail), DEFAULT_APP_SETTINGS.supportEmail),
+    tagline: parseString(map.get(SETTING_KEYS.tagline), DEFAULT_APP_SETTINGS.tagline, 160),
+    accentColor: normalizeHex(map.get(SETTING_KEYS.accentColor)) ?? DEFAULT_APP_SETTINGS.accentColor,
   };
 }
 
@@ -74,19 +113,36 @@ export async function saveAppSettings(patch: Partial<AppSettings>): Promise<AppS
   for (const key of Object.keys(SETTING_KEYS) as (keyof AppSettings)[]) {
     const value = patch[key];
     if (value === undefined) continue;
-    const serialized = typeof value === 'boolean' ? (value ? 'true' : 'false') : String(value);
+    let normalized: string;
+    if (typeof value === 'boolean') normalized = value ? 'true' : 'false';
+    else if (key === 'accentColor') normalized = normalizeHex(String(value)) ?? DEFAULT_ACCENT;
+    else if (typeof value === 'string') normalized = value.trim();
+    else normalized = String(value);
     await prisma.appSetting.upsert({
       where: { key: SETTING_KEYS[key] },
-      update: { value: serialized },
-      create: { key: SETTING_KEYS[key], value: serialized },
+      update: { value: normalized },
+      create: { key: SETTING_KEYS[key], value: normalized },
     });
   }
   return getAppSettings();
 }
 
-export async function getPublicSettings() {
+export async function getPublicSettings(): Promise<{
+  siteName: string;
+  supportEmail: string;
+  tagline: string;
+  accentColor: string;
+  minDeposit: number;
+  announcement: string;
+  socialTradeMarkers: boolean;
+}> {
   const s = await getAppSettings();
   return {
+    siteName: s.siteName,
+    supportEmail: s.supportEmail,
+    tagline: s.tagline,
+    accentColor: s.accentColor,
+    minDeposit: s.minDeposit,
     announcement: s.announcement,
     socialTradeMarkers: s.socialTradeMarkers,
   };

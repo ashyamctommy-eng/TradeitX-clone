@@ -29,6 +29,11 @@ export type AdminSettings = {
   defaultMinStake: number;
   defaultMaxStake: number;
   socialTradeMarkers: boolean;
+  minDeposit: number;
+  siteName: string;
+  supportEmail: string;
+  tagline: string;
+  accentColor: string;
 };
 
 const CATEGORIES = ['OTC', 'Forex', 'Crypto', 'Commodities', 'Stocks', 'Indices'];
@@ -412,7 +417,7 @@ export function InstrumentsPanel({
                   type="checkbox"
                   checked={form.isActive}
                   onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                  className="h-4 w-4 accent-[#FFCC00]"
+                  className="h-4 w-4 accent-[var(--primary)]"
                 />
                 Active (streams &amp; tradable)
               </label>

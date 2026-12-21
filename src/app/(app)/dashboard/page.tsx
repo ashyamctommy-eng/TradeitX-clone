@@ -301,7 +301,7 @@ export default function DashboardPage() {
                                 {(i.changePct ?? 0) >= 0 ? '+' : ''}{(i.changePct ?? 0).toFixed(2)}%
                               </span>
                             </span>
-                            <span className="shrink-0 rounded-md bg-[var(--primary)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#8a6d00] dark:text-[#ffcc00]">
+                            <span className="shrink-0 rounded-md bg-[var(--primary-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--primary-text)]">
                               {(i.payoutRate * 100).toFixed(0)}%
                             </span>
                           </button>
@@ -317,7 +317,7 @@ export default function DashboardPage() {
             data-testid="ai-chip"
             onClick={() => setAiOpen(true)}
             className={cn(
-              'chip border-[#ffcc00]/50 bg-[#ffcc00] text-black transition hover:brightness-95',
+              'chip border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-ink)] transition hover:brightness-95',
               aiState?.active && 'shadow-[0_0_0_2px_rgba(34,197,94,0.28)]',
             )}
           >
@@ -349,7 +349,7 @@ export default function DashboardPage() {
               onClick={() => changeKind('area')}
               className={cn(
                 'flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition',
-                kind === 'area' ? 'bg-[var(--primary)] text-black' : 'text-[var(--muted)] hover:text-[var(--text)]',
+                kind === 'area' ? 'bg-[var(--primary)] text-[var(--primary-ink)]' : 'text-[var(--muted)] hover:text-[var(--text)]',
               )}
             >
               <AreaChart size={13} /> Line/Area
@@ -359,7 +359,7 @@ export default function DashboardPage() {
               onClick={() => changeKind('candles')}
               className={cn(
                 'flex h-7 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition',
-                kind === 'candles' ? 'bg-[var(--primary)] text-black' : 'text-[var(--muted)] hover:text-[var(--text)]',
+                kind === 'candles' ? 'bg-[var(--primary)] text-[var(--primary-ink)]' : 'text-[var(--muted)] hover:text-[var(--text)]',
               )}
             >
               <CandlestickChart size={13} /> Candles
@@ -482,7 +482,7 @@ function ToolBtn({ active, onClick, title, children }: { active?: boolean; onCli
       onClick={onClick}
       className={cn(
         'grid h-8 w-8 shrink-0 place-items-center rounded-lg transition',
-        active ? 'bg-[var(--primary)] text-black' : 'text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]',
+        active ? 'bg-[var(--primary)] text-[var(--primary-ink)]' : 'text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]',
       )}
     >
       {children}
@@ -545,11 +545,11 @@ function IndicatorsModal({
                     onClick={() => toggle(name)}
                     className={cn(
                       'flex items-center justify-between rounded-lg border px-2.5 py-2 text-left text-xs transition',
-                      active ? 'border-[var(--primary)] bg-[var(--primary)]/10 font-semibold' : 'border-[var(--border)] hover:bg-[var(--surface-2)]',
+                      active ? 'border-[var(--primary-border)] bg-[var(--primary-soft)] font-semibold' : 'border-[var(--border)] hover:bg-[var(--surface-2)]',
                     )}
                   >
                     <span>{name}</span>
-                    {active ? <span className="text-[#8a6d00] dark:text-[#ffcc00]">●</span> : <span className="text-[10px] text-[var(--muted-2)]">add</span>}
+                    {active ? <span className="text-[var(--primary-text)]">●</span> : <span className="text-[10px] text-[var(--muted-2)]">add</span>}
                   </button>
                 );
               })}

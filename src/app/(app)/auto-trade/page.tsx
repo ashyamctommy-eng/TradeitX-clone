@@ -194,7 +194,7 @@ function Inner() {
           {strategies.map((s) => {
             const on = cfg.activeStrategies.includes(s.id);
             return (
-              <Card key={s.id} className={cn('flex flex-wrap items-center gap-3 p-3.5', on && 'border-[var(--primary)]/50 bg-[var(--primary)]/[0.04]')}>
+              <Card key={s.id} className={cn('flex flex-wrap items-center gap-3 p-3.5', on && 'border-[var(--primary-border)] bg-[var(--primary-soft)]')}>
                 <div className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--surface-2)] text-base">
                   {s.isCustom ? '🧩' : '🤖'}
                 </div>
@@ -365,7 +365,7 @@ function Inner() {
                     <span className={cn(
                       l.level === 'win' && 'text-emerald-400',
                       l.level === 'loss' && 'text-red-400',
-                      l.level === 'trade' && 'text-[#FFCC00]',
+                      l.level === 'trade' && 'text-[var(--primary-on-dark)]',
                       l.level === 'warn' && 'text-amber-400',
                       l.level === 'info' && 'text-white/60',
                     )}>

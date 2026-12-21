@@ -15,17 +15,15 @@ export function LogoMark({ className }: { className?: string }) {
 }
 
 export function BrandLogo({
-  className, allYellow = false, colorClass = 'text-[#FFCC00]',
-}: { className?: string; allYellow?: boolean; colorClass?: string }) {
+  className, allYellow = false, colorClass = 'text-[var(--primary-on-dark)]', siteName = 'Autopips',
+}: { className?: string; allYellow?: boolean; colorClass?: string; siteName?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2 leading-none', className)}>
       <LogoMark className={colorClass} />
       {allYellow ? (
-        <span className={cn('text-xl font-extrabold tracking-tight', colorClass)}>Tradeitx</span>
+        <span className={cn('text-xl font-extrabold tracking-tight', colorClass)}>{siteName}</span>
       ) : (
-        <span className="text-xl font-extrabold tracking-tight text-white">
-          Tradeit<span className={colorClass}>x</span>
-        </span>
+        <span className="text-xl font-extrabold tracking-tight text-white">{siteName}</span>
       )}
     </span>
   );

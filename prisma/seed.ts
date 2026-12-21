@@ -250,7 +250,18 @@ async function main() {
     }
   }
 
-  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '3' }, create: { key: 'seed_version', value: '3' } });
+  // Seed new platform defaults only when absent so admin customisation survives deploys.
+  await prisma.appSetting.createMany({
+    data: [
+      { key: 'site.name', value: 'Autopips' },
+      { key: 'site.supportEmail', value: 'support@autopipsmarkets.com' },
+      { key: 'site.tagline', value: 'A world of markets. A platform of possibilities.' },
+      { key: 'site.accentColor', value: '#FFCC00' },
+      { key: 'payments.minDeposit', value: '10' },
+    ],
+    skipDuplicates: true,
+  });
+  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '4' }, create: { key: 'seed_version', value: '4' } });
 
   console.log('Seed complete');
   console.log(`  admin : ${adminEmail} (password from SEED_ADMIN_PASSWORD)`);

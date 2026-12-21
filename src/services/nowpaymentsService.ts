@@ -79,7 +79,7 @@ export async function createPayment(
     price_currency: 'usd',
     pay_currency: input.payCurrency,
     order_id: input.orderId,
-    order_description: input.description || 'TradeitX deposit',
+    order_description: input.description || 'Crypto deposit',
     ipn_callback_url: input.ipnUrl,
   });
 }

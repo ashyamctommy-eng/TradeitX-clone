@@ -14,7 +14,7 @@ export function AiStatusBar({ state, onOpen }: { state: AiTraderState; onOpen: (
       className="mx-2 mb-2 shrink-0 rounded-xl border border-[var(--border)] bg-[#18181b] px-3 py-2 text-white shadow-xl"
     >
       <div className="flex items-center gap-2">
-        <Bot size={16} className="text-[#ffcc00]" />
+        <Bot size={16} className="text-[var(--primary-text)]" />
         <span className="text-sm font-semibold">AI Trader</span>
         <span data-testid="ai-status-live" className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-400">
           LIVE

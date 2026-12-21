@@ -42,7 +42,7 @@ export default function ProfilePage() {
     <div className="mx-auto max-w-4xl px-4 py-6">
       <Card className="p-5">
         <div className="flex flex-wrap items-center gap-4">
-          <div className="grid h-14 w-14 place-items-center rounded-full bg-[var(--primary)]/20 text-lg font-bold text-[#8a6d00] dark:text-[#ffcc00]">
+          <div className="grid h-14 w-14 place-items-center rounded-full bg-[var(--primary-soft)] text-lg font-bold text-[var(--primary-text)]">
             {me.username.slice(0, 2).toUpperCase()}
           </div>
           <div className="min-w-0 flex-1">

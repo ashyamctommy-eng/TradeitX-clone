@@ -42,7 +42,7 @@ export function CopyTradeSheet({ open, onClose }: { open: boolean; onClose: () =
       <aside className="sheet-in absolute right-0 top-0 flex h-full w-full max-w-[880px] flex-col border-l border-[var(--border)] bg-[var(--surface)]">
         <div className="flex items-start justify-between border-b border-[var(--border)] p-5">
           <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--primary)]/20 text-[#8a6d00] dark:text-[#ffcc00]">
+            <div className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--primary-soft)] text-[var(--primary-text)]">
               <Users2 size={18} />
             </div>
             <div>
@@ -61,7 +61,7 @@ export function CopyTradeSheet({ open, onClose }: { open: boolean; onClose: () =
               className={cn(
                 'rounded-full border px-3 py-1 text-xs font-semibold transition',
                 filter === id
-                  ? 'border-[var(--primary)] bg-[var(--primary)]/15 text-[#8a6d00] dark:text-[#ffcc00]'
+                  ? 'border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary-text)]'
                   : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]',
               )}
             >

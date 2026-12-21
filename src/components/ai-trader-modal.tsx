@@ -115,7 +115,7 @@ export function AiTraderModal({
       width={460}
       title={(
         <span className="flex items-center gap-2 text-base font-semibold">
-          <Bot size={18} className="text-[#ffcc00]" />
+          <Bot size={18} className="text-[var(--primary-text)]" />
           AI Trader
           {active && (
             <span data-testid="ai-live-badge" className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
@@ -170,7 +170,7 @@ export function AiTraderModal({
             data-testid="ai-activate-btn"
             onClick={start}
             disabled={busy !== null || !amountValid}
-            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#ffcc00] text-sm font-semibold text-black transition hover:brightness-95 disabled:opacity-60"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--primary)] text-sm font-semibold text-[var(--primary-ink)] transition hover:brightness-95 disabled:opacity-60"
           >
             {busy === 'start' && <Loader2 size={15} className="animate-spin" />}
             Activate AI Trader

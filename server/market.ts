@@ -1,9 +1,9 @@
-import fs from 'fs';
-import path from 'path';
+import { prisma } from './db.js';
 
 export type SymbolConfig = {
   symbol: string;
   label: string;
+  category: string;
   mode: 'OTC' | 'LIVE';
   basePrice: number;
   payoutRate: number;
@@ -11,42 +11,125 @@ export type SymbolConfig = {
   maxStake: number;
   isActive: boolean;
   digits: number;
+  sortOrder: number;
 };
 
+/**
+ * Offline fallback used only before the first successful database load.
+ * The Instrument table is the source of truth once `reload()` completes.
+ */
 export const DEFAULT_SYMBOLS: SymbolConfig[] = [
-  { symbol: 'EUR/USD', label: 'Euro / US Dollar', mode: 'OTC', basePrice: 1.0852, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5 },
-  { symbol: 'GBP/USD', label: 'British Pound / US Dollar', mode: 'OTC', basePrice: 1.2714, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5 },
-  { symbol: 'BTC/USD', label: 'Bitcoin / US Dollar', mode: 'LIVE', basePrice: 67420, payoutRate: 0.85, minStake: 1, maxStake: 2500, isActive: true, digits: 2 },
-  { symbol: 'ETH/USD', label: 'Ethereum / US Dollar', mode: 'LIVE', basePrice: 3284.5, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2 },
-  { symbol: 'XAU/USD', label: 'Gold / US Dollar', mode: 'OTC', basePrice: 2338.7, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2 },
-  { symbol: 'USD/KES', label: 'US Dollar / Kenyan Shilling', mode: 'OTC', basePrice: 129.35, payoutRate: 0.8, minStake: 1, maxStake: 500, isActive: true, digits: 3 },
+  { symbol: 'EUR/USD', label: 'Euro / US Dollar', category: 'Forex', mode: 'OTC', basePrice: 1.0852, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 1 },
+  { symbol: 'GBP/USD', label: 'British Pound / US Dollar', category: 'Forex', mode: 'OTC', basePrice: 1.2714, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 2 },
+  { symbol: 'BTC/USD', label: 'Bitcoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 67420, payoutRate: 0.85, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 3 },
+  { symbol: 'ETH/USD', label: 'Ethereum / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 3284.5, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 4 },
+  { symbol: 'XAU/USD', label: 'Gold / US Dollar', category: 'Commodities', mode: 'OTC', basePrice: 2338.7, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 5 },
+  { symbol: 'USD/KES', label: 'US Dollar / Kenyan Shilling', category: 'Forex', mode: 'OTC', basePrice: 129.35, payoutRate: 0.8, minStake: 1, maxStake: 500, isActive: true, digits: 3, sortOrder: 6 },
 ];
 
 type Point = { t: number; p: number };
 
 class Market {
+  private configsMap = new Map<string, SymbolConfig>();
   private prices = new Map<string, number>();
   private history = new Map<string, Point[]>();
   private listeners = new Set<(s: string, p: number, prev: number) => void>();
+  private loadedFromDb = false;
 
   constructor() {
     for (const s of DEFAULT_SYMBOLS) {
+      this.configsMap.set(s.symbol, s);
       this.prices.set(s.symbol, s.basePrice);
       this.history.set(s.symbol, seedHistory(s.basePrice, s.symbol));
     }
     setInterval(() => this.tick(), 1000);
   }
 
-  configs(): SymbolConfig[] {
-    return DEFAULT_SYMBOLS;
+  private ensureSeries(cfg: SymbolConfig, reset = false) {
+    const hasPrice = this.prices.has(cfg.symbol) && (this.prices.get(cfg.symbol) ?? 0) > 0;
+    if (reset || !hasPrice) {
+      this.prices.set(cfg.symbol, cfg.basePrice);
+      this.history.set(cfg.symbol, seedHistory(cfg.basePrice, cfg.symbol));
+    } else if (!this.history.has(cfg.symbol)) {
+      this.history.set(cfg.symbol, seedHistory(this.prices.get(cfg.symbol)!, cfg.symbol));
+    }
+  }
+
+  /**
+   * Load the active instrument catalogue from PostgreSQL. Called at boot and
+   * after every admin create/update/delete so markets change live without a
+   * redeploy. Prices/history for existing symbols are preserved; new symbols
+   * start at their base price and deleted symbols stop streaming.
+   */
+  async reload(): Promise<void> {
+    try {
+      const rows = await prisma.instrument.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { symbol: 'asc' }],
+      });
+      if (!rows.length) return;
+
+      const next = new Map<string, SymbolConfig>();
+      for (const r of rows) {
+        next.set(r.symbol, {
+          symbol: r.symbol,
+          label: r.label,
+          category: r.category || 'Forex',
+          mode: r.mode === 'LIVE' ? 'LIVE' : 'OTC',
+          basePrice: r.basePrice,
+          payoutRate: r.payoutRate,
+          minStake: r.minStake,
+          maxStake: r.maxStake,
+          isActive: r.isActive,
+          digits: r.digits,
+          sortOrder: r.sortOrder,
+        });
+      }
+
+      for (const cfg of next.values()) {
+        const prev = this.configsMap.get(cfg.symbol);
+        this.ensureSeries(cfg, !prev || prev.basePrice !== cfg.basePrice);
+      }
+      for (const symbol of [...this.configsMap.keys()]) {
+        if (!next.has(symbol)) {
+          this.prices.delete(symbol);
+          this.history.delete(symbol);
+        }
+      }
+
+      this.configsMap = next;
+      this.loadedFromDb = true;
+    } catch (err) {
+      console.error('[market] reload failed:', (err as Error).message);
+    }
+  }
+
+  /** Active instruments by default; pass true to include disabled ones. */
+  configs(includeInactive = false): SymbolConfig[] {
+    const list = [...this.configsMap.values()].sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.symbol.localeCompare(b.symbol),
+    );
+    return includeInactive ? list : list.filter((s) => s.isActive);
   }
 
   config(symbol: string) {
-    return DEFAULT_SYMBOLS.find((s) => s.symbol === symbol);
+    return this.configsMap.get(symbol);
   }
 
   price(symbol: string) {
     return this.prices.get(symbol) ?? 0;
+  }
+
+  /** Percentage change over the last 15 minutes of simulated ticks. */
+  changePct(symbol: string) {
+    const h = this.history.get(symbol);
+    if (!h || h.length < 2) return 0;
+    const last = h[h.length - 1];
+    const cutoff = last.t - 900;
+    let first = h[0].p;
+    for (const pt of h) {
+      if (pt.t >= cutoff) { first = pt.p; break; }
+    }
+    return first ? ((last.p - first) / first) * 100 : 0;
   }
 
   subscribe(fn: (s: string, p: number, prev: number) => void) {
@@ -106,9 +189,10 @@ class Market {
   }
 
   private tick() {
-    for (const cfg of DEFAULT_SYMBOLS) {
+    for (const cfg of this.configs()) {
+      if (!this.prices.has(cfg.symbol)) this.ensureSeries(cfg);
       const prev = this.prices.get(cfg.symbol)!;
-      const vol = cfg.basePrice * 0.00035;
+      const vol = Math.max(cfg.basePrice * 0.00035, 1e-7);
       const drift = (Math.random() - 0.5) * vol * 2;
       const price = Math.max(0.0001, prev + drift);
       this.prices.set(cfg.symbol, price);
@@ -117,6 +201,10 @@ class Market {
       if (h.length > 7200) h.splice(0, h.length - 7200);
       for (const fn of this.listeners) fn(cfg.symbol, price, prev);
     }
+  }
+
+  get isLoadedFromDb() {
+    return this.loadedFromDb;
   }
 }
 

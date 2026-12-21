@@ -142,7 +142,8 @@ async function settleDueTrades() {
   });
 
   for (const trade of due) {
-    const exit = market.price(trade.symbol);
+    // If an admin deleted the instrument while a trade was open, settle at entry.
+    const exit = market.price(trade.symbol) || trade.entryPrice;
     const stake = n(trade.stake);
     const won =
       trade.direction === 'BUY' ? exit >= trade.entryPrice : exit <= trade.entryPrice;

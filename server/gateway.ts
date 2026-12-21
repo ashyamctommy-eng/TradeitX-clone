@@ -9,6 +9,7 @@ import { startEngines } from './engine.js';
 import { startTelegramPolling } from './telegram.js';
 import { approveWithdrawal, completeWithdrawal, declineWithdrawal } from './services/treasury.js';
 import { creditDeposit } from './services/deposits.js';
+import { market } from './market.js';
 
 function getFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -55,6 +56,7 @@ function validateProductionEnv() {
 
 async function main() {
   validateProductionEnv();
+  await market.reload();
 
   const port = Number(process.env.PORT || 3000);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {

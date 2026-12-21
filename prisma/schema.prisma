@@ -79,6 +79,7 @@ model Transaction {
 model Instrument {
   symbol      String  @id
   label       String
+  category    String  @default("Forex") // OTC | Forex | Crypto | Commodities | Stocks | Indices
   mode        String  @default("OTC") // OTC | LIVE
   basePrice   Float
   payoutRate  Float   @default(0.82)

@@ -5,9 +5,10 @@ import { requireAdmin } from '../auth.js';
 import { n, D, adjustBalance, getBalances } from '../money.js';
 import { approveWithdrawal, completeWithdrawal, declineWithdrawal } from '../services/treasury.js';
 import { creditDeposit, settleCryptoInvoice } from '../services/deposits.js';
-import { emitUser, emitTicket, emitAdmin } from '../realtime.js';
+import { emitUser, emitTicket, emitAdmin, emitAll } from '../realtime.js';
 import { pushTelegramEvent } from '../telegram.js';
 import { market } from '../market.js';
+import { getAppSettings, saveAppSettings } from '../services/appSettings.js';
 import {
   getGatewaySettings, savePalPluss, saveNowPayments, maskKey, palplussEnabled,
 } from '../services/gatewaySettings.js';
@@ -164,26 +165,156 @@ export async function adminRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.get('/admin/instruments', async () => market.configs());
+  /* ---------------- instruments ---------------- */
+
+  const instrumentList = () =>
+    market.configs(true).map((c) => ({
+      ...c,
+      price: market.price(c.symbol),
+      changePct: Number(market.changePct(c.symbol).toFixed(4)),
+    }));
+
+  app.get('/admin/instruments', async () => instrumentList());
+
+  const normalizeSymbol = (symbol: string) => symbol.trim().replace(/\s+/g, ' ').toUpperCase();
+
+  app.post('/admin/instruments', async (req, reply) => {
+    const body = z.object({
+      symbol: z.string().trim().min(2).max(32),
+      label: z.string().trim().min(1).max(96),
+      category: z.string().trim().min(1).max(32).optional(),
+      mode: z.enum(['OTC', 'LIVE']).optional(),
+      basePrice: z.number().positive(),
+      payoutRate: z.number().min(0.1).max(0.95).optional(),
+      minStake: z.number().positive().optional(),
+      maxStake: z.number().positive().optional(),
+      digits: z.number().int().min(0).max(6).optional(),
+      sortOrder: z.number().int().optional(),
+      isActive: z.boolean().optional(),
+    }).parse(req.body);
+
+    const symbol = normalizeSymbol(body.symbol);
+    const existing = await prisma.instrument.findUnique({ where: { symbol } });
+    if (existing) return reply.code(409).send({ error: 'SYMBOL_EXISTS' });
+
+    const defaults = await getAppSettings();
+    const minStake = body.minStake ?? defaults.defaultMinStake;
+    const maxStake = body.maxStake ?? defaults.defaultMaxStake;
+    if (maxStake < minStake) return reply.code(400).send({ error: 'MAX_STAKE_LT_MIN' });
+
+    const maxOrder = await prisma.instrument.aggregate({ _max: { sortOrder: true } });
+    const digits = body.digits ?? (body.basePrice >= 100 ? 2 : body.basePrice >= 10 ? 3 : 5);
+
+    const created = await prisma.instrument.create({
+      data: {
+        symbol,
+        label: body.label,
+        category: body.category || 'Forex',
+        mode: body.mode ?? 'OTC',
+        basePrice: body.basePrice,
+        payoutRate: body.payoutRate ?? defaults.defaultPayoutRate,
+        minStake,
+        maxStake,
+        digits,
+        sortOrder: body.sortOrder ?? (maxOrder._max.sortOrder ?? 0) + 1,
+        isActive: body.isActive ?? true,
+      },
+    });
+    await market.reload();
+    emitAll('instruments:updated', { action: 'created', symbol: created.symbol });
+    return { ok: true, instrument: market.config(created.symbol) ?? created };
+  });
 
   app.put('/admin/instruments/:symbol', async (req, reply) => {
     const { symbol } = req.params as { symbol: string };
     const body = z.object({
+      symbol: z.string().trim().min(2).max(32).optional(),
+      label: z.string().trim().min(1).max(96).optional(),
+      category: z.string().trim().min(1).max(32).optional(),
+      mode: z.enum(['OTC', 'LIVE']).optional(),
+      basePrice: z.number().positive().optional(),
       payoutRate: z.number().min(0.1).max(0.95).optional(),
       minStake: z.number().positive().optional(),
       maxStake: z.number().positive().optional(),
+      digits: z.number().int().min(0).max(6).optional(),
+      sortOrder: z.number().int().optional(),
       isActive: z.boolean().optional(),
-      mode: z.enum(['OTC', 'LIVE']).optional(),
     }).parse(req.body);
-    const cfg = market.config(symbol);
-    if (!cfg) return reply.code(404).send({ error: 'NOT_FOUND' });
-    Object.assign(cfg, body);
-    await prisma.instrument.upsert({
-      where: { symbol },
-      create: { symbol, label: cfg.label, mode: cfg.mode, basePrice: cfg.basePrice, payoutRate: cfg.payoutRate, minStake: cfg.minStake, maxStake: cfg.maxStake, isActive: cfg.isActive, digits: cfg.digits },
-      update: body,
-    }).catch(() => null);
-    return { ok: true, instrument: cfg };
+
+    const existing = await prisma.instrument.findUnique({ where: { symbol } });
+    if (!existing) return reply.code(404).send({ error: 'NOT_FOUND' });
+
+    const nextSymbol = body.symbol ? normalizeSymbol(body.symbol) : symbol;
+    if (nextSymbol !== symbol) {
+      const clash = await prisma.instrument.findUnique({ where: { symbol: nextSymbol } });
+      if (clash) return reply.code(409).send({ error: 'SYMBOL_EXISTS' });
+    }
+
+    const minStake = body.minStake ?? existing.minStake;
+    const maxStake = body.maxStake ?? existing.maxStake;
+    if (maxStake < minStake) return reply.code(400).send({ error: 'MAX_STAKE_LT_MIN' });
+
+    const data: Record<string, unknown> = {};
+    if (body.symbol !== undefined) data.symbol = nextSymbol;
+    if (body.label !== undefined) data.label = body.label;
+    if (body.category !== undefined) data.category = body.category;
+    if (body.mode !== undefined) data.mode = body.mode;
+    if (body.basePrice !== undefined) data.basePrice = body.basePrice;
+    if (body.payoutRate !== undefined) data.payoutRate = body.payoutRate;
+    if (body.minStake !== undefined) data.minStake = body.minStake;
+    if (body.maxStake !== undefined) data.maxStake = body.maxStake;
+    if (body.digits !== undefined) data.digits = body.digits;
+    if (body.sortOrder !== undefined) data.sortOrder = body.sortOrder;
+    if (body.isActive !== undefined) data.isActive = body.isActive;
+
+    const updated = await prisma.instrument.update({ where: { symbol }, data });
+    await market.reload();
+    emitAll('instruments:updated', { action: 'updated', symbol: updated.symbol });
+    return { ok: true, instrument: market.config(updated.symbol) ?? updated };
+  });
+
+  app.delete('/admin/instruments/:symbol', async (req, reply) => {
+    const { symbol } = req.params as { symbol: string };
+    const existing = await prisma.instrument.findUnique({ where: { symbol } });
+    if (!existing) return reply.code(404).send({ error: 'NOT_FOUND' });
+    await prisma.instrument.delete({ where: { symbol } });
+    await market.reload();
+    emitAll('instruments:updated', { action: 'deleted', symbol });
+    return { ok: true };
+  });
+
+  /* ---------------- app settings ---------------- */
+
+  app.get('/admin/settings', async () => getAppSettings());
+
+  app.put('/admin/settings', async (req, reply) => {
+    const body = z.object({
+      announcement: z.string().max(280).optional(),
+      demoStartingBalance: z.number().min(0).max(1_000_000).optional(),
+      defaultPayoutRate: z.number().min(0.1).max(0.95).optional(),
+      defaultMinStake: z.number().positive().max(1_000_000).optional(),
+      defaultMaxStake: z.number().positive().max(1_000_000).optional(),
+      socialTradeMarkers: z.boolean().optional(),
+    }).parse(req.body);
+
+    const current = await getAppSettings();
+    const nextMin = body.defaultMinStake ?? current.defaultMinStake;
+    const nextMax = body.defaultMaxStake ?? current.defaultMaxStake;
+    if (nextMax < nextMin) return reply.code(400).send({ error: 'MAX_STAKE_LT_MIN' });
+
+    const saved = await saveAppSettings({
+      ...(body.announcement !== undefined ? { announcement: body.announcement.trim() } : {}),
+      ...(body.demoStartingBalance !== undefined ? { demoStartingBalance: body.demoStartingBalance } : {}),
+      ...(body.defaultPayoutRate !== undefined ? { defaultPayoutRate: body.defaultPayoutRate } : {}),
+      ...(body.defaultMinStake !== undefined ? { defaultMinStake: body.defaultMinStake } : {}),
+      ...(body.defaultMaxStake !== undefined ? { defaultMaxStake: body.defaultMaxStake } : {}),
+      ...(body.socialTradeMarkers !== undefined ? { socialTradeMarkers: body.socialTradeMarkers } : {}),
+    });
+    emitAll('site-settings:update', {
+      announcement: saved.announcement,
+      socialTradeMarkers: saved.socialTradeMarkers,
+    });
+    return saved;
   });
 
   app.get('/admin/telegram', async () => {

@@ -7,7 +7,7 @@ export const n = (v: Prisma.Decimal | number | string | null | undefined) =>
 
 export type AccountType = 'real' | 'demo';
 
-export async function ensureBalances(userId: string) {
+export async function ensureBalances(userId: string, demoStartingBalance = 10000) {
   await prisma.balance.upsert({
     where: { userId_accountType: { userId, accountType: 'real' } },
     create: { userId, accountType: 'real', amount: D(0), lockedAmount: D(0) },
@@ -15,7 +15,7 @@ export async function ensureBalances(userId: string) {
   });
   await prisma.balance.upsert({
     where: { userId_accountType: { userId, accountType: 'demo' } },
-    create: { userId, accountType: 'demo', amount: D(10000), lockedAmount: D(0) },
+    create: { userId, accountType: 'demo', amount: D(demoStartingBalance), lockedAmount: D(0) },
     update: {},
   });
 }

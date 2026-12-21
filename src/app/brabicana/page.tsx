@@ -3,24 +3,36 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   LayoutDashboard, Users, ArrowDownLeft, ArrowUpRight, Wrench, MessageSquare,
-  Send, LogOut, Search, RefreshCw, Bitcoin, ShieldAlert, CreditCard,
+  Send, LogOut, Search, RefreshCw, Bitcoin, ShieldAlert, CreditCard, Settings as SettingsIcon,
 } from 'lucide-react';
-import { api, post, put } from '@/lib/api';
+import { api, post } from '@/lib/api';
 import { Badge, Button, Card, Field, Modal, Spinner } from '@/components/ui';
 import { dt, usd } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { getSocket } from '@/lib/socket';
 import { GatewaysPanel } from '@/components/admin-gateways';
+import {
+  InstrumentsPanel, type AdminInstrument, type AdminSettings,
+} from '@/components/admin-instruments';
+import { SettingsPanel } from '@/components/admin-settings';
 
-type Section = 'overview' | 'users' | 'deposits' | 'withdrawals' | 'gateways' | 'instruments' | 'support' | 'telegram';
+type Section = 'overview' | 'users' | 'deposits' | 'withdrawals' | 'gateways' | 'instruments' | 'settings' | 'support' | 'telegram';
 
 type Overview = { users: number; depositsTotal: number; withdrawalsTotal: number; pendingDeposits: number; pendingWithdrawals: number; tickets: number; trades: number; livePaymentsEnabled: boolean };
 type User = { id: string; email: string; username: string; userType: string; frozen: boolean; kycRequired: boolean; country: string; preferredAccountType: string; balances: Record<string, { amount: number; locked: number }>; createdAt: string };
 type Tx = { id: string; user: string; email: string; type: string; amount: number; provider: string; ref: string | null; status: string; stage: string | null; reason: string | null; destination: string | null; createdAt: string; details: string };
 type Ticket = { id: string; subject: string; status: string; user: string; email: string; updatedAt: string; lastMessage: string };
 type TgEvent = { id: string; direction: string; kind: string; title: string; body: string; status: string; refId: string | null; createdAt: string; buttons: { text: string; data: string }[] };
-type Instrument = { symbol: string; label: string; mode: string; payoutRate: number; minStake: number; maxStake: number; isActive: boolean };
 type Invoice = { id: string; user: string; network: string; usd: number; crypto: number; address: string; status: string; txHash: string | null; createdAt: string };
+
+const DEFAULT_SETTINGS: AdminSettings = {
+  announcement: '',
+  demoStartingBalance: 10000,
+  defaultPayoutRate: 0.82,
+  defaultMinStake: 1,
+  defaultMaxStake: 1000,
+  socialTradeMarkers: true,
+};
 
 export default function AdminPage() {
   const router = useRouter();
@@ -33,7 +45,8 @@ export default function AdminPage() {
   const [wds, setWds] = useState<Tx[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [tg, setTg] = useState<{ configured: boolean; events: TgEvent[] }>({ configured: false, events: [] });
-  const [instruments, setInstruments] = useState<Instrument[]>([]);
+  const [instruments, setInstruments] = useState<AdminInstrument[]>([]);
+  const [settings, setSettings] = useState<AdminSettings>(DEFAULT_SETTINGS);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [adjust, setAdjust] = useState<User | null>(null);
   const [thread, setThread] = useState<{ id: string; subject: string; user: string; messages: { id: string; senderType: string; senderName: string; body: string; createdAt: string }[] } | null>(null);
@@ -53,16 +66,18 @@ export default function AdminPage() {
   }, [router]);
 
   const loadAll = useCallback(async () => {
-    const [o, d, w, t, g, i, inv] = await Promise.all([
+    const [o, d, w, t, g, i, inv, st] = await Promise.all([
       api<Overview>('/admin/overview').catch(() => null),
       api<Tx[]>('/admin/transactions?type=deposit&status=pending').catch(() => []),
       api<Tx[]>('/admin/transactions?type=withdrawal').catch(() => []),
       api<Ticket[]>('/admin/tickets').catch(() => []),
       api<{ configured: boolean; events: TgEvent[] }>('/admin/telegram').catch(() => ({ configured: false, events: [] })),
-      api<Instrument[]>('/admin/instruments').catch(() => []),
+      api<AdminInstrument[]>('/admin/instruments').catch(() => []),
       api<Invoice[]>('/admin/crypto/invoices').catch(() => []),
+      api<AdminSettings>('/admin/settings').catch(() => null),
     ]);
     setOv(o); setDeps(d); setWds(w); setTickets(t); setTg(g); setInstruments(i); setInvoices(inv);
+    if (st) setSettings(st);
   }, []);
 
   const loadUsers = useCallback(async (query = '') => {
@@ -128,6 +143,7 @@ export default function AdminPage() {
           ['withdrawals', 'Withdrawals', ArrowUpRight],
           ['gateways', 'Gateways', CreditCard],
           ['instruments', 'Instruments', Wrench],
+          ['settings', 'Settings', SettingsIcon],
           ['support', 'Support desk', MessageSquare],
           ['telegram', 'Telegram bot', Send],
         ] as [Section, string, typeof Users][]).map(([id, label, Icon]) => (
@@ -156,7 +172,7 @@ export default function AdminPage() {
 
       <main className="min-w-0 flex-1 p-4 md:p-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-lg font-semibold capitalize">{section === 'support' ? 'Support desk' : section === 'telegram' ? 'Telegram command center' : section === 'gateways' ? 'Payment gateways' : section}</h1>
+          <h1 className="text-lg font-semibold capitalize">{section === 'support' ? 'Support desk' : section === 'telegram' ? 'Telegram command center' : section === 'gateways' ? 'Payment gateways' : section === 'settings' ? 'Platform settings' : section}</h1>
           <Button variant="outline" size="sm" onClick={() => run(loadAll)} className="border-white/15 text-white">
             <RefreshCw size={13} /> Refresh
           </Button>
@@ -313,40 +329,18 @@ export default function AdminPage() {
         {section === 'gateways' && <GatewaysPanel />}
 
         {section === 'instruments' && (
-          <div className="space-y-2">
-            {instruments.map((i) => (
-              <Card key={i.symbol} className="border-white/10 bg-white/[0.03] p-4">
-                <div className="flex flex-wrap items-end gap-3">
-                  <div className="min-w-[110px]">
-                    <p className="text-sm font-semibold">{i.symbol}</p>
-                    <p className="text-[11px] text-white/40">{i.label}</p>
-                  </div>
-                  <label className="text-[10px] uppercase tracking-wide text-white/40">Payout
-                    <input defaultValue={i.payoutRate} type="number" step="0.01" className="input mt-1 h-9 w-20 border-white/10 bg-white/[0.05] text-white"
-                      onBlur={(e) => put(`/admin/instruments/${encodeURIComponent(i.symbol)}`, { payoutRate: Number(e.target.value) }).then(loadAll)} />
-                  </label>
-                  <label className="text-[10px] uppercase tracking-wide text-white/40">Min
-                    <input defaultValue={i.minStake} type="number" className="input mt-1 h-9 w-20 border-white/10 bg-white/[0.05] text-white"
-                      onBlur={(e) => put(`/admin/instruments/${encodeURIComponent(i.symbol)}`, { minStake: Number(e.target.value) }).then(loadAll)} />
-                  </label>
-                  <label className="text-[10px] uppercase tracking-wide text-white/40">Max
-                    <input defaultValue={i.maxStake} type="number" className="input mt-1 h-9 w-24 border-white/10 bg-white/[0.05] text-white"
-                      onBlur={(e) => put(`/admin/instruments/${encodeURIComponent(i.symbol)}`, { maxStake: Number(e.target.value) }).then(loadAll)} />
-                  </label>
-                  <label className="text-[10px] uppercase tracking-wide text-white/40">Mode
-                    <select defaultValue={i.mode} className="input mt-1 h-9 w-20 border-white/10 bg-white/[0.05] text-white"
-                      onChange={(e) => put(`/admin/instruments/${encodeURIComponent(i.symbol)}`, { mode: e.target.value }).then(loadAll)}>
-                      <option value="OTC">OTC</option><option value="LIVE">LIVE</option>
-                    </select>
-                  </label>
-                  <Button size="sm" variant={i.isActive ? 'outline' : 'primary'} className={i.isActive ? 'border-white/15 text-white' : ''}
-                    onClick={() => put(`/admin/instruments/${encodeURIComponent(i.symbol)}`, { isActive: !i.isActive }).then(loadAll)}>
-                    {i.isActive ? 'Active' : 'Inactive'}
-                  </Button>
-                </div>
-              </Card>
-            ))}
-          </div>
+          <InstrumentsPanel
+            instruments={instruments}
+            settings={settings}
+            onReload={async () => { await loadAll(); }}
+          />
+        )}
+
+        {section === 'settings' && (
+          <SettingsPanel
+            settings={settings}
+            onSaved={async (saved) => { setSettings(saved); await loadAll(); }}
+          />
         )}
 
         {section === 'support' && (

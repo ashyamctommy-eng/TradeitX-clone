@@ -5,13 +5,27 @@ import { requireUser } from '../auth.js';
 import { n } from '../money.js';
 import {
   createMpesaDeposit, createCryptoInvoice, settleCryptoInvoice,
-  reconcileMpesaDeposit, applyPalPlussTransaction, applyNowPaymentsIpn, CRYPTO_NETWORKS,
+  reconcileMpesaDeposit, applyPalPlussTransaction, applyNowPaymentsIpn, CRYPTO_NETWORKS, MinDepositError,
 } from '../services/deposits.js';
+import { getAppSettings } from '../services/appSettings.js';
 import { getGatewaySettings, palplussEnabled } from '../services/gatewaySettings.js';
 import { verifyIpn } from '../../src/services/nowpaymentsService.js';
 import { createWithdrawal, cancelWithdrawal, WITHDRAWAL_METHODS } from '../services/treasury.js';
 
 const livePayments = () => process.env.ENABLE_LIVE_PAYMENTS === 'true';
+
+function depositError(reply: { code: (n: number) => { send: (body: unknown) => unknown } }, e: unknown) {
+  if (e instanceof MinDepositError || (e as { code?: string })?.code === 'MIN_DEPOSIT') {
+    const minDeposit = (e as MinDepositError).minDeposit;
+    return reply.code(400).send({
+      error: 'MIN_DEPOSIT',
+      code: 'MIN_DEPOSIT',
+      minDeposit,
+      message: `Minimum deposit is $${minDeposit.toFixed(2)}.`,
+    });
+  }
+  return reply.code(400).send({ error: (e as Error).message });
+}
 
 export async function paymentRoutes(app: FastifyInstance) {
   // Scoped raw-body capture for NOWPayments HMAC verification. Keeping this in
@@ -26,30 +40,36 @@ export async function paymentRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get('/payment-methods', async () => ({
-    livePaymentsEnabled: livePayments(),
-    deposits: [
-      { group: 'Mobile Money', id: 'mpesa', label: 'M-Pesa', min: 16, note: 'Instant STK push' },
-      { group: 'Mobile Money', id: 'airtel', label: 'Airtel Money', min: 16, note: 'Instant' },
-      { group: 'Cards & Wallets', id: 'payhero', label: 'Payhero', min: 16, note: 'Instant' },
-      { group: 'Cards & Wallets', id: 'visa', label: 'Visa', min: 16, note: 'Popular' },
-      { group: 'Cards & Wallets', id: 'neteller', label: 'Neteller', min: 16 },
-      { group: 'Cards & Wallets', id: 'skrill', label: 'Skrill', min: 16 },
-      { group: 'Cards & Wallets', id: 'dusupay', label: 'Dusupay', min: 16 },
-      { group: 'Cards & Wallets', id: 'enovpay', label: 'Enovpay', min: 16 },
-      ...Object.entries(CRYPTO_NETWORKS).map(([id, v]) => ({ group: 'Cryptocurrency', id, label: v.label, min: v.min })),
-    ],
-    withdrawals: Object.entries(WITHDRAWAL_METHODS).map(([id, v]) => ({ id, ...v })),
-  }));
+  app.get('/payment-methods', async () => {
+    const { minDeposit } = await getAppSettings();
+    return {
+      livePaymentsEnabled: livePayments(),
+      minDeposit,
+      deposits: [
+        { group: 'Mobile Money', id: 'mpesa', label: 'M-Pesa', min: minDeposit, note: 'Instant STK push' },
+        { group: 'Mobile Money', id: 'airtel', label: 'Airtel Money', min: minDeposit, note: 'Instant' },
+        { group: 'Cards & Wallets', id: 'payhero', label: 'Payhero', min: minDeposit, note: 'Instant' },
+        { group: 'Cards & Wallets', id: 'visa', label: 'Visa', min: minDeposit, note: 'Popular' },
+        { group: 'Cards & Wallets', id: 'neteller', label: 'Neteller', min: minDeposit },
+        { group: 'Cards & Wallets', id: 'skrill', label: 'Skrill', min: minDeposit },
+        { group: 'Cards & Wallets', id: 'dusupay', label: 'Dusupay', min: minDeposit },
+        { group: 'Cards & Wallets', id: 'enovpay', label: 'Enovpay', min: minDeposit },
+        ...Object.entries(CRYPTO_NETWORKS).map(([id, v]) => ({ group: 'Cryptocurrency', id, label: v.label, min: minDeposit })),
+      ],
+      withdrawals: Object.entries(WITHDRAWAL_METHODS).map(([id, v]) => ({ id, ...v })),
+    };
+  });
 
   app.post('/deposits/mpesa', { preHandler: requireUser }, async (req, reply) => {
     if (!livePayments()) return reply.code(403).send({ error: 'LIVE_PAYMENTS_DISABLED' });
-    const body = z.object({ amount: z.number().min(16), phone: z.string().min(7) }).parse(req.body);
+    const parsed = z.object({ amount: z.number().finite().positive(), phone: z.string().min(7) }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    const body = parsed.data;
     try {
       const tx = await createMpesaDeposit(req.user!.id, body.amount, body.phone);
       return { id: tx.id, ref: tx.providerRef, status: tx.status, amount: n(tx.amount) };
     } catch (e) {
-      return reply.code(400).send({ error: (e as Error).message });
+      return depositError(reply, e);
     }
   });
 
@@ -69,7 +89,9 @@ export async function paymentRoutes(app: FastifyInstance) {
 
   app.post('/deposits/crypto', { preHandler: requireUser }, async (req, reply) => {
     if (!livePayments()) return reply.code(403).send({ error: 'LIVE_PAYMENTS_DISABLED' });
-    const body = z.object({ network: z.string(), usdAmount: z.number().min(16) }).parse(req.body);
+    const parsed = z.object({ network: z.string(), usdAmount: z.number().finite().positive() }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_INPUT' });
+    const body = parsed.data;
     try {
       const { invoice, sandbox } = await createCryptoInvoice(req.user!.id, body.network, body.usdAmount);
       return {
@@ -78,7 +100,7 @@ export async function paymentRoutes(app: FastifyInstance) {
         status: invoice.status, sandbox, expiresAt: invoice.expiresAt.toISOString(),
       };
     } catch (e) {
-      return reply.code(400).send({ error: (e as Error).message });
+      return depositError(reply, e);
     }
   });
 

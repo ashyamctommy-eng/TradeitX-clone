@@ -7,9 +7,8 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '@/components/brand';
 import { api } from '@/lib/api';
+import { useSiteSettings } from '@/components/site-settings-context';
 import { cn } from '@/lib/cn';
-
-type PublicSettings = { announcement: string; socialTradeMarkers: boolean };
 
 const MENU = [
   { label: 'Home', href: '#home' },
@@ -51,7 +50,7 @@ const FAQ = [
   },
   {
     q: 'Where can I get help?',
-    a: 'Open the support desk from your dashboard to start a ticket. An agent replies in the same thread, and the FAQ and Journal cover the most common questions.',
+    a: 'Open the support desk from your dashboard to start a ticket. An agent replies in the same thread, and the FAQ and Journal cover the most common questions. You can also email {supportEmail}.',
   },
 ];
 
@@ -70,12 +69,12 @@ const ANALYTICS_GUIDE = [
 export default function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
-  const [settings, setSettings] = useState<PublicSettings>({ announcement: '', socialTradeMarkers: true });
+  const { settings } = useSiteSettings();
   const [faqOpen, setFaqOpen] = useState<number[]>([]);
+  const faq = FAQ.map((item) => ({ ...item, a: item.a.replace('{supportEmail}', settings.supportEmail) }));
 
   useEffect(() => {
     api<{ id: string }>('/me').then(() => setSignedIn(true)).catch(() => setSignedIn(false));
-    api<PublicSettings>('/site-settings').then(setSettings).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -95,7 +94,7 @@ export default function LandingPage() {
     }, 60);
   };
 
-  const allFaqOpen = faqOpen.length === FAQ.length;
+  const allFaqOpen = faqOpen.length === faq.length;
   const toggleFaq = (i: number) =>
     setFaqOpen((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]));
 
@@ -103,13 +102,13 @@ export default function LandingPage() {
     <div className="min-h-screen bg-[#050505] text-white">
       <header className="sticky top-0 z-50 border-b border-white/10 bg-[#050505]/95 backdrop-blur">
         <div className="mx-auto flex h-[68px] max-w-6xl items-center justify-between gap-3 px-4">
-          <Link href="#home" aria-label="Tradeitx home" onClick={(e) => goToSection(e, '#home')}>
-            <BrandLogo />
+          <Link href="#home" aria-label={`${settings.siteName} home`} onClick={(e) => goToSection(e, '#home')}>
+            <BrandLogo siteName={settings.siteName} />
           </Link>
           <div className="flex items-center gap-2 sm:gap-3">
             <Link
               href={dashHref}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#FFCC00] px-4 text-sm font-semibold text-black transition hover:brightness-95"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 text-sm font-semibold text-[var(--primary-ink)] transition hover:brightness-95"
             >
               Dashboard <ArrowUpRight size={15} strokeWidth={2.5} />
             </Link>
@@ -125,7 +124,7 @@ export default function LandingPage() {
       </header>
 
       {settings.announcement && (
-        <div className="border-b border-black/10 bg-[#FFCC00] text-black">
+        <div className="border-b border-black/10 bg-[var(--primary)] text-[var(--primary-ink)]">
           <div className="mx-auto flex max-w-6xl items-start gap-2 px-4 py-2.5 text-xs font-medium sm:items-center sm:text-sm">
             <span className="mt-0.5 shrink-0 rounded bg-black/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide sm:mt-0">
               Notice
@@ -138,7 +137,7 @@ export default function LandingPage() {
       {menuOpen && (
         <div className="fixed inset-0 z-[70] flex flex-col bg-[#050505]">
           <div className="flex h-[68px] items-center justify-between px-4">
-            <BrandLogo allYellow />
+            <BrandLogo allYellow siteName={settings.siteName} />
             <button
               aria-label="Close menu"
               onClick={() => setMenuOpen(false)}
@@ -173,7 +172,7 @@ export default function LandingPage() {
               <Link
                 href={dashHref}
                 onClick={() => setMenuOpen(false)}
-                className="flex h-12 w-full items-center justify-center rounded-lg bg-[#FFCC00] text-base font-semibold text-black transition hover:brightness-95"
+                className="flex h-12 w-full items-center justify-center rounded-lg bg-[var(--primary)] text-base font-semibold text-[var(--primary-ink)] transition hover:brightness-95"
               >
                 Trade Now
               </Link>
@@ -184,10 +183,10 @@ export default function LandingPage() {
 
       <main>
         {/* Hero */}
-        <section id="home" className="scroll-mt-20 overflow-hidden bg-[#FFCC00] text-black">
+        <section id="home" className="scroll-mt-20 overflow-hidden bg-[var(--primary)] text-[var(--primary-ink)]">
           <div className="relative mx-auto max-w-6xl px-5 pb-16 pt-14 sm:pb-24 sm:pt-20">
             <div className="relative z-10 max-w-2xl">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-black/70">
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--primary-ink)] opacity-70">
                 YOUR MARKETS. YOUR MOMENT.
               </p>
               <h1 className="mt-5 text-[44px] font-semibold leading-[1.04] tracking-tight sm:text-6xl md:text-7xl">
@@ -195,19 +194,19 @@ export default function LandingPage() {
               </h1>
               <Link
                 href={dashHref}
-                className="mt-8 inline-flex h-12 items-center gap-2 rounded-lg bg-black px-6 text-sm font-semibold text-[#FFCC00] transition hover:bg-black/85"
+                className="mt-8 inline-flex h-12 items-center gap-2 rounded-lg bg-[var(--primary-ink)] px-6 text-sm font-semibold text-[var(--primary)] transition hover:opacity-90"
               >
                 Open dashboard <ArrowUpRight size={16} strokeWidth={2.5} />
               </Link>
             </div>
-            <HeroChartArt className="pointer-events-none absolute -right-8 bottom-3 h-48 w-64 text-black/15 sm:bottom-10 sm:right-6 sm:h-72 sm:w-96" />
+            <HeroChartArt className="pointer-events-none absolute -right-8 bottom-3 h-48 w-64 text-[var(--primary-ink)] opacity-20 sm:bottom-10 sm:right-6 sm:h-72 sm:w-96" />
           </div>
         </section>
 
         {/* Steps / About */}
         <section id="about" className="scroll-mt-20 bg-[#050505]">
           <div className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFCC00]">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--primary-on-dark)]">
               FROM CURIOUS TO CONFIDENT
             </p>
             <h2 className="mt-3 text-[36px] font-semibold leading-tight tracking-tight sm:text-5xl">
@@ -220,7 +219,7 @@ export default function LandingPage() {
               {STEPS.map((step) => (
                 <div key={step.n} className="border-b border-white/10 py-7">
                   <div className="flex items-start justify-between gap-4">
-                    <span className="text-4xl font-semibold leading-none text-[#FFCC00] sm:text-5xl">{step.n}</span>
+                    <span className="text-4xl font-semibold leading-none text-[var(--primary-on-dark)] sm:text-5xl">{step.n}</span>
                     <ArrowUpRight size={18} className="mt-1 text-white/40" />
                   </div>
                   <h3 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{step.title}</h3>
@@ -234,7 +233,7 @@ export default function LandingPage() {
         {/* Features */}
         <section id="features" className="scroll-mt-20 bg-[#050505]">
           <div className="mx-auto max-w-6xl px-5 pb-14 sm:pb-20">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFCC00]">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--primary-on-dark)]">
               POWERFUL TRADING FEATURES
             </p>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Everything in one place.</h2>
@@ -261,22 +260,22 @@ export default function LandingPage() {
               </article>
 
               {/* 02 automation */}
-              <article id="auto-trading" className="flex scroll-mt-24 flex-col rounded-2xl bg-[#FFCC00] p-6 text-black sm:p-7">
+              <article id="auto-trading" className="flex scroll-mt-24 flex-col rounded-2xl bg-[var(--primary)] p-6 text-[var(--primary-ink)] sm:p-7">
                 <div className="flex items-center justify-between">
-                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-black/10 text-black">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-black/10 text-[var(--primary-ink)]">
                     <Bot size={20} />
                   </span>
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-black/55">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--primary-ink)] opacity-55">
                     02 / AUTOMATION
                   </span>
                 </div>
                 <h3 className="mt-6 text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
                   Your strategy.<br />On autopilot.
                 </h3>
-                <p className="mt-3 text-sm leading-relaxed text-black/65">
+                <p className="mt-3 text-sm leading-relaxed text-[var(--primary-ink)] opacity-70">
                   Choose a strategy, set your investment, and manage your trading session from one place.
                 </p>
-                <Link href={routeHref('/auto-trade')} className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-black">
+                <Link href={routeHref('/auto-trade')} className="mt-8 inline-flex items-center gap-2 text-sm font-semibold text-[var(--primary-ink)]">
                   Meet auto trade <ArrowRight size={16} />
                 </Link>
               </article>
@@ -325,12 +324,12 @@ export default function LandingPage() {
         {/* Guides */}
         <section id="trading-guide" className="scroll-mt-20 border-t border-white/10 bg-[#0a0a0b]">
           <div className="mx-auto max-w-6xl px-5 py-14 sm:py-16">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFCC00]">TRADING GUIDE</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--primary-on-dark)]">TRADING GUIDE</p>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">From chart to position.</h2>
             <div className="mt-8 grid gap-4 sm:grid-cols-3">
               {TRADING_GUIDE.map((item, i) => (
                 <div key={item.title} className="rounded-2xl border border-white/10 bg-[#0d0d0f] p-5">
-                  <span className="text-xs font-bold text-[#FFCC00]">0{i + 1}</span>
+                  <span className="text-xs font-bold text-[var(--primary-on-dark)]">0{i + 1}</span>
                   <h3 className="mt-2 text-lg font-semibold">{item.title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-white/55">{item.body}</p>
                 </div>
@@ -341,7 +340,7 @@ export default function LandingPage() {
 
         <section id="analytics-guide" className="scroll-mt-20 border-t border-white/10 bg-[#0a0a0b]">
           <div className="mx-auto max-w-6xl px-5 pb-14 sm:pb-16">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFCC00]">ANALYTICS GUIDE</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--primary-on-dark)]">ANALYTICS GUIDE</p>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Signals without the noise.</h2>
             <div className="mt-8 grid gap-4 sm:grid-cols-3">
               {ANALYTICS_GUIDE.map((item) => (
@@ -363,14 +362,14 @@ export default function LandingPage() {
             </p>
             <ul className="mt-8 border-t border-white/10">
               <li className="flex items-center gap-3 border-b border-white/10 py-4 text-sm text-white/85">
-                <Globe size={18} className="text-[#FFCC00]" /> Desktop &amp; mobile
+                <Globe size={18} className="text-[var(--primary-on-dark)]" /> Desktop &amp; mobile
               </li>
               <li className="flex items-center gap-3 border-b border-white/10 py-4 text-sm text-white/85">
-                <Check size={18} className="text-[#FFCC00]" /> Demo &amp; real accounts
+                <Check size={18} className="text-[var(--primary-on-dark)]" /> Demo &amp; real accounts
               </li>
               <li className="flex items-center gap-3 border-b border-white/10 py-4 text-sm text-white/85">
-                <Headphones size={18} className="text-[#FFCC00]" />
-                <Link href="/contact" className="inline-flex items-center gap-2 font-semibold text-white hover:text-[#FFCC00]">
+                <Headphones size={18} className="text-[var(--primary-on-dark)]" />
+                <Link href="/contact" className="inline-flex items-center gap-2 font-semibold text-white hover:text-[var(--primary-on-dark)]">
                   Support when you need it <ArrowUpRight size={15} />
                 </Link>
               </li>
@@ -381,18 +380,18 @@ export default function LandingPage() {
         {/* FAQ */}
         <section id="faq" className="scroll-mt-20 border-t border-white/10 bg-[#0f0f10]">
           <div className="mx-auto max-w-6xl px-5 py-14 sm:py-20">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#FFCC00]">A LITTLE MORE CLARITY</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--primary-on-dark)]">A LITTLE MORE CLARITY</p>
             <h2 className="mt-3 text-[36px] font-semibold leading-tight tracking-tight sm:text-5xl">
               Good questions.<br className="hidden sm:block" /> Straight answers.
             </h2>
             <button
-              onClick={() => setFaqOpen(allFaqOpen ? [] : FAQ.map((_, i) => i))}
-              className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-white transition hover:text-[#FFCC00]"
+              onClick={() => setFaqOpen(allFaqOpen ? [] : faq.map((_, i) => i))}
+              className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-white transition hover:text-[var(--primary-on-dark)]"
             >
               All questions <ArrowRight size={16} />
             </button>
             <div className="mt-8 border-t border-white/10">
-              {FAQ.map((item, i) => {
+              {faq.map((item, i) => {
                 const open = faqOpen.includes(i);
                 return (
                   <div key={item.q} className="border-b border-white/10">
@@ -415,19 +414,22 @@ export default function LandingPage() {
 
       <footer className="border-t border-white/10 bg-[#050505]">
         <div className="mx-auto max-w-6xl px-5 py-12">
-          <BrandLogo />
-          <p className="mt-4 text-sm text-white/50">A world of markets. A platform of possibilities.</p>
+          <BrandLogo siteName={settings.siteName} />
+          <p className="mt-4 text-sm text-white/50">{settings.tagline}</p>
+          <p className="mt-2 text-xs text-white/40">
+            Support: <a href={`mailto:${settings.supportEmail}`} className="text-[var(--primary-on-dark)] hover:underline">{settings.supportEmail}</a>
+          </p>
           <div className="mt-8 grid max-w-md grid-cols-2 gap-x-8 gap-y-3 text-sm text-white/75">
-            <a href="#about" className="hover:text-[#FFCC00]">About</a>
-            <a href="#trading-guide" className="hover:text-[#FFCC00]">Trading Guide</a>
-            <Link href="/blog" className="hover:text-[#FFCC00]">Journal</Link>
-            <Link href="/contact" className="hover:text-[#FFCC00]">Contact</Link>
-            <Link href="/terms" className="hover:text-[#FFCC00]">Terms of service</Link>
-            <a href="#faq" className="hover:text-[#FFCC00]">FAQ</a>
+            <a href="#about" className="hover:text-[var(--primary-on-dark)]">About</a>
+            <a href="#trading-guide" className="hover:text-[var(--primary-on-dark)]">Trading Guide</a>
+            <Link href="/blog" className="hover:text-[var(--primary-on-dark)]">Journal</Link>
+            <Link href="/contact" className="hover:text-[var(--primary-on-dark)]">Contact</Link>
+            <Link href="/terms" className="hover:text-[var(--primary-on-dark)]">Terms of service</Link>
+            <a href="#faq" className="hover:text-[var(--primary-on-dark)]">FAQ</a>
           </div>
           <p className="mt-10 max-w-2xl text-[11px] leading-relaxed text-white/35">
             Live market data · Crypto prices by Binance · FX and metals quotes by Swissquote · OTC markets priced by
-            TradeitX.
+            {settings.siteName}.
           </p>
         </div>
       </footer>

@@ -4,6 +4,7 @@ import { D, n, adjustBalance, getBalances } from '../money.js';
 import { pushTelegramEvent } from '../telegram.js';
 import { emitUser } from '../realtime.js';
 import { getGatewaySettings, palplussEnabled } from './gatewaySettings.js';
+import { getAppSettings } from './appSettings.js';
 import {
   initiateStk, getTransaction as getPalPlussTransaction,
   PalPlussError, type PalPlussTransaction,
@@ -12,13 +13,31 @@ import {
   createPayment as createNowPayment, type NowPayment,
 } from '../../src/services/nowpaymentsService.js';
 
-export const CRYPTO_NETWORKS: Record<string, { label: string; ticker: string; min: number; rate: number; payCurrency: string }> = {
-  BTC: { label: 'Bitcoin', ticker: 'BTC', min: 16, rate: 67420, payCurrency: 'btc' },
-  ETH_ERC20: { label: 'Ethereum (ERC-20)', ticker: 'ETH', min: 16, rate: 3284.5, payCurrency: 'eth' },
-  USDT_TRC20: { label: 'USDT (TRC-20)', ticker: 'USDT', min: 16, rate: 1, payCurrency: 'usdttrc20' },
-  USDT_ERC20: { label: 'USDT (ERC-20)', ticker: 'USDT', min: 16, rate: 1, payCurrency: 'usdterc20' },
-  LTC: { label: 'Litecoin', ticker: 'LTC', min: 16, rate: 84.2, payCurrency: 'ltc' },
+export const CRYPTO_NETWORKS: Record<string, { label: string; ticker: string; rate: number; payCurrency: string }> = {
+  BTC: { label: 'Bitcoin', ticker: 'BTC', rate: 67420, payCurrency: 'btc' },
+  ETH_ERC20: { label: 'Ethereum (ERC-20)', ticker: 'ETH', rate: 3284.5, payCurrency: 'eth' },
+  USDT_TRC20: { label: 'USDT (TRC-20)', ticker: 'USDT', rate: 1, payCurrency: 'usdttrc20' },
+  USDT_ERC20: { label: 'USDT (ERC-20)', ticker: 'USDT', rate: 1, payCurrency: 'usdterc20' },
+  LTC: { label: 'Litecoin', ticker: 'LTC', rate: 84.2, payCurrency: 'ltc' },
 };
+
+export class MinDepositError extends Error {
+  code = 'MIN_DEPOSIT';
+  minDeposit: number;
+  constructor(minDeposit: number) {
+    super(`Minimum deposit is $${minDeposit.toFixed(2)}`);
+    this.name = 'MinDepositError';
+    this.minDeposit = minDeposit;
+  }
+}
+
+async function assertMinDeposit(amountUsd: number, settings?: Awaited<ReturnType<typeof getAppSettings>>) {
+  const s = settings ?? await getAppSettings();
+  if (!Number.isFinite(amountUsd) || amountUsd < s.minDeposit) {
+    throw new MinDepositError(s.minDeposit);
+  }
+  return s;
+}
 
 const DEMO_ADDRESSES: Record<string, string> = {
   BTC: 'bc1qtradeitx9k2m4v7p8s0d3f6g5h2j4l7n',
@@ -35,7 +54,7 @@ const publicUrl = () => (process.env.PUBLIC_URL || 'http://localhost:4000').repl
 /* ------------------------------------------------------------------ */
 
 export async function createMpesaDeposit(userId: string, amountUsd: number, phone: string) {
-  if (amountUsd < 16) throw new Error('MIN_DEPOSIT_16');
+  await assertMinDeposit(amountUsd);
 
   const { palpluss } = await getGatewaySettings();
   const rate = palpluss.depositRate || 129.35;
@@ -259,7 +278,7 @@ export async function applyPalPlussTransaction(remote: PalPlussTransaction) {
 export async function createCryptoInvoice(userId: string, network: string, usdAmount: number) {
   const net = CRYPTO_NETWORKS[network];
   if (!net) throw new Error('UNKNOWN_NETWORK');
-  if (usdAmount < net.min) throw new Error(`MIN_DEPOSIT_${net.min}`);
+  const settings = await assertMinDeposit(usdAmount);
 
   const { nowpayments } = await getGatewaySettings();
   const sandbox = !nowpayments.apiKey;
@@ -277,7 +296,7 @@ export async function createCryptoInvoice(userId: string, network: string, usdAm
         payCurrency: net.payCurrency,
         orderId: `dep_${userId}_${Date.now()}`,
         ipnUrl: `${publicUrl()}/api/webhooks/nowpayments`,
-        description: `TradeitX ${net.label} deposit`,
+        description: `${settings.siteName} ${net.label} deposit`,
       },
     );
     payAddress = payment.pay_address;

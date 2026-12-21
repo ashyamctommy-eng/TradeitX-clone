@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   LayoutDashboard, Users, ArrowDownLeft, ArrowUpRight, Wrench, MessageSquare,
-  Send, LogOut, Search, RefreshCw, Bitcoin, ShieldAlert, CreditCard, Settings as SettingsIcon,
+  Send, LogOut, Search, RefreshCw, ShieldAlert, CreditCard, Settings as SettingsIcon,
 } from 'lucide-react';
 import { api, post } from '@/lib/api';
 import { Badge, Button, Card, Field, Modal, Spinner } from '@/components/ui';
@@ -15,6 +15,8 @@ import {
   InstrumentsPanel, type AdminInstrument, type AdminSettings,
 } from '@/components/admin-instruments';
 import { SettingsPanel } from '@/components/admin-settings';
+import { PaymentIcon } from '@/components/payment-icon';
+import { useSiteSettings } from '@/components/site-settings-context';
 
 type Section = 'overview' | 'users' | 'deposits' | 'withdrawals' | 'gateways' | 'instruments' | 'settings' | 'support' | 'telegram';
 
@@ -32,10 +34,16 @@ const DEFAULT_SETTINGS: AdminSettings = {
   defaultMinStake: 1,
   defaultMaxStake: 1000,
   socialTradeMarkers: true,
+  minDeposit: 10,
+  siteName: 'Autopips',
+  supportEmail: 'support@autopipsmarkets.com',
+  tagline: 'A world of markets. A platform of possibilities.',
+  accentColor: '#FFCC00',
 };
 
 export default function AdminPage() {
   const router = useRouter();
+  const { settings: siteSettings } = useSiteSettings();
   const [ready, setReady] = useState(false);
   const [section, setSection] = useState<Section>('overview');
   const [ov, setOv] = useState<Overview | null>(null);
@@ -130,10 +138,10 @@ export default function AdminPage() {
       {/* sidebar */}
       <aside className="hidden w-60 shrink-0 flex-col border-r border-white/10 bg-[#0d0d0f] p-3 md:flex">
         <div className="mb-5 flex items-center gap-2 px-2 pt-2">
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#FFCC00] text-black"><ShieldAlert size={16} /></div>
+          <div className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--primary)] text-[var(--primary-ink)]"><ShieldAlert size={16} /></div>
           <div>
             <p className="text-sm font-semibold leading-tight">Management</p>
-            <p className="text-[10px] text-white/35">Brabicana portal</p>
+            <p className="text-[10px] text-white/35">{siteSettings.siteName} · Brabicana portal</p>
           </div>
         </div>
         {([
@@ -155,7 +163,7 @@ export default function AdminPage() {
           >
             <Icon size={15} /> {label}
             {id === 'withdrawals' && ov && ov.pendingWithdrawals > 0 && (
-              <span className="ml-auto rounded-full bg-[#FFCC00] px-1.5 text-[10px] font-bold text-black">{ov.pendingWithdrawals}</span>
+              <span className="ml-auto rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-ink)]">{ov.pendingWithdrawals}</span>
             )}
             {id === 'deposits' && ov && ov.pendingDeposits > 0 && (
               <span className="ml-auto rounded-full bg-white/10 px-1.5 text-[10px] font-bold">{ov.pendingDeposits}</span>
@@ -267,7 +275,7 @@ export default function AdminPage() {
               {invoices.map((i) => (
                 <div key={i.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 last:border-0">
                   <div className="flex items-center gap-2">
-                    <Bitcoin size={14} className="text-[#FFCC00]" />
+                    <PaymentIcon id={i.network} size="sm" alt={i.network} />
                     <div>
                       <p className="text-sm">{usd(i.usd)} · {i.network}</p>
                       <p className="text-[11px] text-white/40">{i.user} · {i.status} · {dt(i.createdAt)}</p>
@@ -366,7 +374,7 @@ export default function AdminPage() {
                   <div className="border-b border-white/10 px-4 py-3 text-sm font-medium">{thread.subject}</div>
                   <div className="flex-1 space-y-2 overflow-y-auto p-4">
                     {thread.messages.map((m) => (
-                      <div key={m.id} className={cn('max-w-[85%] rounded-xl px-3 py-2 text-sm', m.senderType === 'USER' ? 'bg-white/[0.06]' : 'ml-auto bg-[#FFCC00]/15')}>
+                      <div key={m.id} className={cn('max-w-[85%] rounded-xl px-3 py-2 text-sm', m.senderType === 'USER' ? 'bg-white/[0.06]' : 'ml-auto bg-[var(--primary-soft)]')}>
                         <p className="mb-0.5 text-[10px] uppercase text-white/35">{m.senderName}</p>
                         <p>{m.body}</p>
                       </div>
@@ -453,7 +461,7 @@ export default function AdminPage() {
                         </button>
                       ))}
                       <button onClick={() => broadcast(e.title.replace(/^📡 /, ''), e.body)} disabled={busy}
-                        className="rounded-md border border-[#FFCC00]/30 px-2.5 py-1 text-[11px] text-[#FFCC00]/90 hover:bg-[#FFCC00]/10 disabled:opacity-40">
+                        className="rounded-md border border-[var(--primary-border)] px-2.5 py-1 text-[11px] text-[var(--primary-on-dark)] hover:bg-[var(--primary-soft)] disabled:opacity-40">
                         📡 Broadcast
                       </button>
                     </div>

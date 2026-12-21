@@ -7,6 +7,7 @@ import {
   User2, MessageCircle, HelpCircle, LogOut, Sun, Moon, ChevronDown, ChevronRight,
 } from 'lucide-react';
 import { useUser } from './user-context';
+import { useSiteSettings } from './site-settings-context';
 import { usd } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { api, post } from '@/lib/api';
@@ -26,6 +27,7 @@ const NAV = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { me, loading, account, setAccount, balance, refresh } = useUser();
+  const { settings, applySettings } = useSiteSettings();
   const router = useRouter();
   const pathname = usePathname();
   const [drawer, setDrawer] = useState(false);
@@ -51,12 +53,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .then((s) => setAnnouncement(s.announcement || ''))
       .catch(() => {});
     const s = getSocket();
-    const onSettings = (p: { announcement?: string }) => {
+    const onSettings = (p: { announcement?: string; siteName?: string; supportEmail?: string; tagline?: string; accentColor?: string; minDeposit?: number; socialTradeMarkers?: boolean }) => {
       if (typeof p?.announcement === 'string') setAnnouncement(p.announcement);
+      applySettings(p);
     };
     s.on('site-settings:update', onSettings);
     return () => { s.off('site-settings:update', onSettings); };
-  }, [meId]);
+  }, [meId, applySettings]);
 
   useEffect(() => { setDrawer(false); setSwitcher(false); }, [pathname]);
 
@@ -94,11 +97,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Menu size={20} />
             </button>
-            <Link href="/dashboard" className="font-semibold tracking-tight sm:hidden">TradeitX</Link>
+            <Link href="/dashboard" className="font-semibold tracking-tight sm:hidden">{settings.siteName}</Link>
           </div>
 
           <Link href="/dashboard" className="absolute left-1/2 hidden -translate-x-1/2 font-semibold tracking-tight sm:block">
-            TradeitX
+            {settings.siteName}
           </Link>
 
           <div className="flex items-center gap-2">
@@ -122,7 +125,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="relative">
             <button
               onClick={() => setSwitcher((v) => !v)}
-              className="flex h-8 items-center gap-2 rounded-full bg-gradient-to-r from-[#ffe680] to-[#ffcc00] px-3 text-sm font-bold text-black shadow-sm"
+              className="flex h-8 items-center gap-2 rounded-full bg-[var(--primary)] px-3 text-sm font-bold text-[var(--primary-ink)] shadow-sm"
             >
               <span className="grid h-5 w-5 place-items-center rounded-full bg-black/15 text-[10px]">
                 {account === 'real' ? 'R' : 'D'}
@@ -181,15 +184,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <aside className="sheet-in absolute left-0 top-0 flex h-full w-[280px] flex-col border-r border-[var(--border)] bg-[var(--surface)]">
             <div className="flex items-center justify-between border-b border-[var(--border)] p-4">
               <div className="flex items-center gap-2">
-                <div className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--primary)] text-sm font-bold text-black">T</div>
-                <span className="font-semibold tracking-tight">TradeitX</span>
+                <div className="grid h-8 w-8 place-items-center rounded-lg bg-[var(--primary)] text-sm font-bold text-[var(--primary-ink)]">{settings.siteName.slice(0, 1).toUpperCase()}</div>
+                <span className="font-semibold tracking-tight">{settings.siteName}</span>
               </div>
               <button onClick={() => setDrawer(false)} className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-2)]">
                 <X size={16} />
               </button>
             </div>
             <div className="flex items-center gap-3 px-4 py-4">
-              <div className="grid h-10 w-10 place-items-center rounded-full bg-[var(--primary)]/20 text-sm font-bold text-[#8a6d00] dark:text-[#ffcc00]">
+              <div className="grid h-10 w-10 place-items-center rounded-full bg-[var(--primary-soft)] text-sm font-bold text-[var(--primary-text)]">
                 {me.username.slice(0, 1).toUpperCase()}
               </div>
               <div className="min-w-0">

@@ -7,11 +7,13 @@ import { api, post } from '@/lib/api';
 import { dt } from '@/lib/format';
 import { getSocket } from '@/lib/socket';
 import { cn } from '@/lib/cn';
+import { useSiteSettings } from '@/components/site-settings-context';
 
 type Ticket = { id: string; subject: string; status: string; updatedAt: string; lastMessage: string; agent: string | null };
 type Msg = { id: string; senderType: string; senderName: string; body: string; createdAt: string };
 
 export default function SupportPage() {
+  const { settings } = useSiteSettings();
   const [tab, setTab] = useState<'new' | 'current' | 'past'>('current');
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -71,6 +73,10 @@ export default function SupportPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
       <PageHead title="Live Chat Support" subtitle="We're online 24/7" />
+      <p className="mb-4 text-xs text-[var(--muted)]">
+        Prefer email? Reach {settings.siteName} support at{' '}
+        <a href={`mailto:${settings.supportEmail}`} className="font-medium text-[var(--primary-text)] hover:underline">{settings.supportEmail}</a>.
+      </p>
 
       <Tabs
         value={tab}
@@ -125,7 +131,7 @@ export default function SupportPage() {
               </div>
               <div className="flex-1 space-y-2 overflow-y-auto p-4">
                 {thread.messages.map((m) => (
-                  <div key={m.id} className={cn('max-w-[80%] rounded-xl px-3 py-2 text-sm', m.senderType === 'USER' ? 'ml-auto bg-[var(--primary)]/20' : 'mr-auto bg-[var(--surface-2)]')}>
+                  <div key={m.id} className={cn('max-w-[80%] rounded-xl px-3 py-2 text-sm', m.senderType === 'USER' ? 'ml-auto bg-[var(--primary-soft)]' : 'mr-auto bg-[var(--surface-2)]')}>
                     <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">{m.senderType === 'USER' ? 'You' : m.senderName}</p>
                     <p className="whitespace-pre-wrap">{m.body}</p>
                     <p className="mt-1 text-[9px] text-[var(--muted-2)]">{new Date(m.createdAt).toLocaleTimeString()}</p>

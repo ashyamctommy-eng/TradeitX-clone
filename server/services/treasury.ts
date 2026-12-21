@@ -99,7 +99,7 @@ export async function approveWithdrawal(id: string, adminName = 'admin') {
           amountKes: kes,
           phone: tx.destinationAddress,
           reference: `WD-${tx.id.slice(-8).toUpperCase()}`,
-          description: 'TradeitX withdrawal',
+          description: 'Withdrawal',
           callbackUrl: `${(process.env.PUBLIC_URL || 'http://localhost:4000').replace(/\/$/, '')}/api/webhooks/palpluss/b2c`,
         },
       );

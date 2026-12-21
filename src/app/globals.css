@@ -14,6 +14,14 @@
   --muted-2: #a1a1aa;
   --primary: #ffcc00;
   --primary-ink: #0a0a0a;
+  --primary-hover: #e6b800;
+  --primary-on-light: #8a6d00;
+  --primary-on-dark: #ffcc00;
+  --primary-text: var(--primary-on-light);
+  --primary-soft: rgba(255, 204, 0, 0.14);
+  --primary-border: rgba(255, 204, 0, 0.35);
+  --primary-ring: rgba(255, 204, 0, 0.18);
+  --primary-selection: rgba(255, 204, 0, 0.35);
   --positive: #16a34a;
   --negative: #dc2626;
   --line: #3b82f6;
@@ -32,6 +40,14 @@
   --muted-2: #71717a;
   --primary: #ffcc00;
   --primary-ink: #0a0a0a;
+  --primary-hover: #e6b800;
+  --primary-on-light: #8a6d00;
+  --primary-on-dark: #ffcc00;
+  --primary-text: var(--primary-on-dark);
+  --primary-soft: rgba(255, 204, 0, 0.14);
+  --primary-border: rgba(255, 204, 0, 0.35);
+  --primary-ring: rgba(255, 204, 0, 0.18);
+  --primary-selection: rgba(255, 204, 0, 0.35);
   --positive: #22c55e;
   --negative: #ef4444;
   --line: #60a5fa;
@@ -49,7 +65,7 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: rgba(255, 204, 0, 0.35); }
+::selection { background: var(--primary-selection); }
 
 /* scrollbars */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -90,7 +106,7 @@ body {
   }
   .input:focus {
     border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(255, 204, 0, 0.18);
+    box-shadow: 0 0 0 3px var(--primary-ring);
   }
   .input::placeholder { color: var(--muted-2); }
   .btn {
@@ -113,7 +129,7 @@ body {
     color: var(--primary-ink);
     border: 1px solid transparent;
   }
-  .btn-primary:hover:not(:disabled) { filter: brightness(0.95); }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
   .btn-outline {
     background: transparent;
     color: var(--text);

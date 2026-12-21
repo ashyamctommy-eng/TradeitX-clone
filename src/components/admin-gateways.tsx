@@ -1,11 +1,12 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  KeyRound, Wallet, RefreshCw, Plus, Trash2, Check, AlertTriangle, Plug, ExternalLink,
+  KeyRound, Wallet, RefreshCw, Plus, Trash2, Check, AlertTriangle, ExternalLink,
 } from 'lucide-react';
 import { api, post, put, patch, api as apiDelete } from '@/lib/api';
 import { Badge, Button, Card, Field, Modal, Spinner } from './ui';
 import { cn } from '@/lib/cn';
+import { PaymentIcon } from './payment-icon';
 
 type Gw = {
   palpluss: {
@@ -21,9 +22,9 @@ type Channel = {
   accountNumber?: string | null; isDefault: boolean;
 };
 
-const COINS = [
-  ['btc', 'BTC'], ['eth', 'ETH'], ['usdttrc20', 'USDT TRC-20'],
-  ['usdterc20', 'USDT ERC-20'], ['ltc', 'LTC'],
+const COINS: [string, string, string][] = [
+  ['btc', 'BTC', 'btc'], ['eth', 'ETH', 'eth'], ['usdttrc20', 'USDT TRC-20', 'usdt'],
+  ['usdterc20', 'USDT ERC-20', 'usdt'], ['ltc', 'LTC', 'ltc'],
 ];
 
 export function GatewaysPanel() {
@@ -157,7 +158,7 @@ export function GatewaysPanel() {
       <Card className="border-white/10 bg-white/[0.03] p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="grid h-8 w-8 place-items-center rounded-lg bg-[#FFCC00]/15 text-[#FFCC00]"><Plug size={15} /></div>
+            <PaymentIcon id="mpesa" size="sm" alt="M-Pesa logo" />
             <div>
               <p className="text-sm font-semibold">PalPluss · M-Pesa</p>
               <p className="text-[11px] text-white/40">STK Push, B2C payouts, service wallet, payment channels</p>
@@ -191,7 +192,7 @@ export function GatewaysPanel() {
                     key={env}
                     onClick={() => setPpEnv(env)}
                     className={cn('rounded-md px-3 py-1.5 text-xs font-medium capitalize transition',
-                      ppEnv === env ? 'bg-[#FFCC00] text-black' : 'text-white/50 hover:text-white')}
+                      ppEnv === env ? 'bg-[var(--primary)] text-[var(--primary-ink)]' : 'text-white/50 hover:text-white')}
                   >
                     {env}
                   </button>
@@ -335,13 +336,16 @@ export function GatewaysPanel() {
           <div>
             <p className="label mb-2">Accepted coins</p>
             <div className="grid grid-cols-2 gap-1.5">
-              {COINS.map(([id, label]) => (
+              {COINS.map(([id, label, icon]) => (
                 <button key={id}
                   onClick={() => setNpCoins((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]))}
-                  className={cn('flex items-center justify-between rounded-lg border px-2.5 py-2 text-xs transition',
+                  className={cn('flex items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-xs transition',
                     npCoins.includes(id) ? 'border-[#f7931a]/50 bg-[#f7931a]/10' : 'border-white/10')}>
-                  <span>{label}</span>
-                  <span className={cn('h-2 w-2 rounded-full', npCoins.includes(id) ? 'bg-[#f7931a]' : 'bg-white/15')} />
+                  <span className="flex min-w-0 items-center gap-2">
+                    <PaymentIcon id={icon} size="xs" alt={`${label} logo`} />
+                    <span className="truncate">{label}</span>
+                  </span>
+                  <span className={cn('h-2 w-2 shrink-0 rounded-full', npCoins.includes(id) ? 'bg-[#f7931a]' : 'bg-white/15')} />
                 </button>
               ))}
             </div>
@@ -392,7 +396,7 @@ export function GatewaysPanel() {
             <input className="input" value={chAccount} onChange={(e) => setChAccount(e.target.value)} placeholder="ACCOUNT001" />
           </Field>
           <label className="flex items-center gap-2 text-xs text-white/60">
-            <input type="checkbox" checked={chDefault} onChange={(e) => setChDefault(e.target.checked)} className="accent-[#FFCC00]" />
+            <input type="checkbox" checked={chDefault} onChange={(e) => setChDefault(e.target.checked)} className="accent-[var(--primary)]" />
             Make this the default channel
           </label>
           <Button className="w-full" disabled={busy || !chName || !chShortcode} onClick={createCh}>Create channel</Button>

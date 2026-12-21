@@ -30,6 +30,7 @@ model Profile {
   subscriptions UserCopySubscription[]
   tickets       SupportTicket[]
   invoices      CryptoDepositInvoice[]
+  aiTrader      AiTraderState?
 
   @@index([userType])
 }
@@ -49,26 +50,26 @@ model Balance {
 }
 
 model Transaction {
-  id           String   @id @default(cuid())
-  userId       String
-  accountType  String // real | demo
-  type         String // deposit | withdrawal | trade
-  amount       Decimal
-  feeAmount    Decimal  @default(0)
-  provider     String   @default("internal")
-  providerRef  String?
-  destinationAddress String?
-  status       String   @default("pending") // failed | pending | completed
-  reviewStage  String? // PENDING_REVIEW | PROCESSING | COMPLETED | DECLINED | CANCELLED
-  statusReason String?
-  details      String   @default("")
+  id                    String   @id @default(cuid())
+  userId                String
+  accountType           String // real | demo
+  type                  String // deposit | withdrawal | trade
+  amount                Decimal
+  feeAmount             Decimal  @default(0)
+  provider              String   @default("internal")
+  providerRef           String?
+  destinationAddress    String?
+  status                String   @default("pending") // failed | pending | completed
+  reviewStage           String? // PENDING_REVIEW | PROCESSING | COMPLETED | DECLINED | CANCELLED
+  statusReason          String?
+  details               String   @default("")
   // gateway metadata (PalPluss / NOWPayments)
-  gatewayAmount        Decimal?
-  gatewayCurrency      String?
-  mpesaReceipt         String?
+  gatewayAmount         Decimal?
+  gatewayCurrency       String?
+  mpesaReceipt          String?
   providerTransactionId String?
-  channelId            String?
-  createdAt    DateTime @default(now())
+  channelId             String?
+  createdAt             DateTime @default(now())
 
   user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -77,42 +78,45 @@ model Transaction {
 }
 
 model Instrument {
-  symbol      String  @id
-  label       String
-  category    String  @default("Forex") // OTC | Forex | Crypto | Commodities | Stocks | Indices
-  mode        String  @default("OTC") // OTC | LIVE
-  basePrice   Float
-  payoutRate  Float   @default(0.82)
-  minStake    Float   @default(1)
-  maxStake    Float   @default(1000)
-  isActive    Boolean @default(true)
-  digits      Int     @default(5)
-  sortOrder   Int     @default(0)
+  symbol     String  @id
+  label      String
+  category   String  @default("Forex") // OTC | Forex | Crypto | Commodities | Stocks | Indices
+  mode       String  @default("OTC") // OTC | LIVE
+  basePrice  Float
+  payoutRate Float   @default(0.82)
+  minStake   Float   @default(1)
+  maxStake   Float   @default(1000)
+  isActive   Boolean @default(true)
+  digits     Int     @default(5)
+  sortOrder  Int     @default(0)
+  feed       String  @default("sim") // sim | binance | swissquote
+  feedSymbol String?
 }
 
 model Trade {
-  id              String    @id @default(cuid())
+  id              String   @id @default(cuid())
   userId          String
   accountType     String // real | demo
   symbol          String
-  mode            String    @default("OTC")
+  mode            String   @default("OTC")
   direction       String // BUY | SELL
   stake           Decimal
   durationSeconds Int
-  payoutRate      Float     @default(0.82)
+  payoutRate      Float    @default(0.82)
   entryPrice      Float
   exitPrice       Float?
   pnl             Decimal?
-  triggeredBy     String    @default("MANUAL") // MANUAL | AUTO_BOT | COPY_TRADE
+  triggeredBy     String   @default("MANUAL") // MANUAL | AUTO_BOT | COPY_TRADE
   strategy        String?
-  status          String    @default("OPEN") // OPEN | WON | LOST
-  createdAt       DateTime  @default(now())
+  status          String   @default("OPEN") // OPEN | WON | LOST
+  createdAt       DateTime @default(now())
   expiresAt       DateTime
 
   user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
   @@index([status, expiresAt])
+  @@index([userId, triggeredBy])
 }
 
 model AutoTradeConfig {
@@ -181,19 +185,19 @@ model UserCopySubscription {
 }
 
 model CryptoDepositInvoice {
-  id             String   @id @default(cuid())
-  userId         String
-  network        String // BTC | ETH_ERC20 | USDT_TRC20 | USDT_ERC20 | LTC
-  usdAmount      Decimal
-  cryptoAmount   Decimal
-  depositAddress String
-  txHash         String?
-  status         String   @default("WAITING") // WAITING | CONFIRMING | FINISHED | EXPIRED
-  confirmations  Int      @default(0)
+  id                String   @id @default(cuid())
+  userId            String
+  network           String // BTC | ETH_ERC20 | USDT_TRC20 | USDT_ERC20 | LTC
+  usdAmount         Decimal
+  cryptoAmount      Decimal
+  depositAddress    String
+  txHash            String?
+  status            String   @default("WAITING") // WAITING | CONFIRMING | FINISHED | EXPIRED
+  confirmations     Int      @default(0)
   providerPaymentId String?
-  payCurrency    String?
-  expiresAt      DateTime
-  createdAt      DateTime @default(now())
+  payCurrency       String?
+  expiresAt         DateTime
+  createdAt         DateTime @default(now())
 
   user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -241,6 +245,22 @@ model TelegramEvent {
   createdAt DateTime @default(now())
 
   @@index([kind, createdAt])
+}
+
+model AiTraderState {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  active         Boolean   @default(false)
+  amount         Decimal   @default(10)
+  indicator      String?
+  accountType    String    @default("real") // real | demo
+  symbol         String    @default("EUR/USD")
+  activityJson   String    @default("[]")
+  lastAnalyzedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model AppSetting {

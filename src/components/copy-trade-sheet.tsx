@@ -122,7 +122,7 @@ export function CopyTradeSheet({ open, onClose }: { open: boolean; onClose: () =
                 </div>
               ))}
               <p className="pt-2 text-center text-[11px] text-[var(--muted)]">
-                Copy trading mirrors the trader&apos;s direction on your account. Past performance is not indicative of future results.
+                Copy trading mirrors the trader&apos;s direction on your account.
               </p>
             </div>
           )}

@@ -7,12 +7,16 @@ import {
 } from 'lucide-react';
 import { TradingChart, type Tool } from '@/components/chart';
 import { CopyTradeSheet } from '@/components/copy-trade-sheet';
+import { ActiveTradeCard, SettledTradeCard } from '@/components/active-trade-card';
+import { AiStatusBar } from '@/components/ai-status-bar';
+import { AiTraderModal, type AiTraderState } from '@/components/ai-trader-modal';
 import { Button, Modal } from '@/components/ui';
 import { useUser } from '@/components/user-context';
 import { api, post } from '@/lib/api';
 import { usd } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { getSocket } from '@/lib/socket';
+import type { SerializedTrade } from '@/lib/trade-math';
 import {
   categoryRank, displaySymbol, formatPrice, isOtc, symbolIcon,
 } from '@/lib/instruments';
@@ -56,6 +60,13 @@ export default function DashboardPage() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const changeRef = useRef<Record<string, number>>({});
   const liveTicks = useRef<Record<string, number>>({});
+  const [openTrade, setOpenTrade] = useState<SerializedTrade | null>(null);
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [settledResult, setSettledResult] = useState<SerializedTrade | null>(null);
+  const [aiState, setAiState] = useState<AiTraderState | null>(null);
+  const openTradeRef = useRef<SerializedTrade | null>(null);
+  const settledTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  openTradeRef.current = openTrade;
 
   const loadInstruments = useCallback(async () => {
     try {
@@ -70,6 +81,52 @@ export default function DashboardPage() {
       setSymbol((cur) => (list.some((i) => i.symbol === cur) ? cur : (list[0]?.symbol ?? cur)));
     } catch { /* ignore */ }
   }, []);
+
+  const loadTrades = useCallback(async () => {
+    try {
+      const rows = await api<SerializedTrade[]>('/trades');
+      const latestOpen = rows
+        .filter((t) => t.status === 'OPEN')
+        .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())[0] ?? null;
+      setOpenTrade(latestOpen);
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    loadTrades();
+    api<AiTraderState>('/ai-trader/state').then(setAiState).catch(() => {});
+    const s = getSocket();
+    const onTradeOpen = (trade: SerializedTrade) => {
+      if (trade.status !== 'OPEN') return;
+      setSettledResult(null);
+      setOpenTrade((prev) => {
+        if (!prev) return trade;
+        const nextAt = new Date(trade.createdAt ?? 0).getTime();
+        const prevAt = new Date(prev.createdAt ?? 0).getTime();
+        return nextAt >= prevAt ? trade : prev;
+      });
+    };
+    const onTradeSettled = (payload: { id: string; status: string; pnl: number; exitPrice: number; symbol: string; direction: string }) => {
+      const current = openTradeRef.current;
+      if (current?.id === payload.id) {
+        setSettledResult({ ...current, status: payload.status, pnl: payload.pnl, exitPrice: payload.exitPrice });
+        setOpenTrade(null);
+        if (settledTimer.current) clearTimeout(settledTimer.current);
+        settledTimer.current = setTimeout(() => setSettledResult(null), 4500);
+      }
+      setTimeout(() => { loadTrades().catch(() => {}); }, 350);
+    };
+    const onAi = (next: AiTraderState) => setAiState(next);
+    s.on('trade:open', onTradeOpen);
+    s.on('trade:settled', onTradeSettled);
+    s.on('ai-trader:update', onAi);
+    return () => {
+      s.off('trade:open', onTradeOpen);
+      s.off('trade:settled', onTradeSettled);
+      s.off('ai-trader:update', onAi);
+      if (settledTimer.current) clearTimeout(settledTimer.current);
+    };
+  }, [loadTrades]);
 
   useEffect(() => {
     loadInstruments();
@@ -153,7 +210,14 @@ export default function DashboardPage() {
   const place = async (direction: 'BUY' | 'SELL') => {
     setBusy(direction);
     try {
-      await post('/trades', { symbol, direction, stake, durationSeconds: duration, accountType: account });
+      const created = await post<SerializedTrade>('/trades', { symbol, direction, stake, durationSeconds: duration, accountType: account });
+      if (created?.id) {
+        setSettledResult(null);
+        setOpenTrade((prev) => {
+          if (!prev) return created;
+          return new Date(created.createdAt ?? 0).getTime() >= new Date(prev.createdAt ?? 0).getTime() ? created : prev;
+        });
+      }
       notify(true, `${direction} ${displaySymbol(symbol)} · ${usd(stake)} · ${DUR_LABEL[duration]}`);
       await refresh();
     } catch (e) {
@@ -249,8 +313,16 @@ export default function DashboardPage() {
               </>
             )}
           </div>
-          <button onClick={() => setAiOpen(true)} className="chip border-[#0ea5e9]/30 bg-[#0ea5e9]/10 text-[#0284c7] dark:text-[#7dd3fc]">
+          <button
+            data-testid="ai-chip"
+            onClick={() => setAiOpen(true)}
+            className={cn(
+              'chip border-[#ffcc00]/50 bg-[#ffcc00] text-black transition hover:brightness-95',
+              aiState?.active && 'shadow-[0_0_0_2px_rgba(34,197,94,0.28)]',
+            )}
+          >
             <Sparkles size={12} /> AI
+            {aiState?.active && <span data-testid="ai-chip-live" className="live-dot ml-0.5 h-1.5 w-1.5 rounded-full bg-emerald-700" />}
           </button>
         </div>
 
@@ -323,7 +395,18 @@ export default function DashboardPage() {
             symbol={symbol} digits={digits} kind={kind} tf={tf} tool={tool}
             indicators={indicators} clearSignal={clearSignal} onPrice={setPrice}
             payout={payout} socialMarkers={socialMarkers}
+            activeIndicator={aiState?.active ? aiState.indicator : null}
+            aiIndicator={aiState?.active ? aiState.indicator : null}
+            openTrade={openTrade && openTrade.symbol === symbol ? openTrade : null}
           />
+          {openTrade && !dismissed.has(openTrade.id) && (
+            <ActiveTradeCard
+              trade={openTrade}
+              digits={instruments.find((i) => i.symbol === openTrade.symbol)?.digits ?? digits}
+              onDismiss={() => setDismissed((prev) => new Set(prev).add(openTrade.id))}
+            />
+          )}
+          {!openTrade && settledResult && <SettledTradeCard trade={settledResult} />}
         </div>
 
         {toast && (
@@ -335,6 +418,8 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      {aiState?.active && <AiStatusBar state={aiState} onOpen={() => setAiOpen(true)} />}
 
       {/* order ticket */}
       <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] bg-[var(--surface)] p-3 md:grid-cols-2">
@@ -369,7 +454,7 @@ export default function DashboardPage() {
       {/* footer clocks */}
       <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-[10px] text-[var(--muted)]">
         <ClientClock />
-        <span className="hidden sm:inline">Simulated market data · {account} account · {usd(balance)} available</span>
+        <span className="hidden sm:inline">Live market data · {account} account · {usd(balance)} available</span>
         <UtcClock />
       </div>
 
@@ -378,7 +463,14 @@ export default function DashboardPage() {
         open={indOpen} onClose={() => setIndOpen(false)}
         selected={indicators} onChange={setIndicators}
       />
-      <AiModal open={aiOpen} onClose={() => setAiOpen(false)} symbol={displaySymbol(symbol)} />
+      <AiTraderModal
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        state={aiState}
+        symbol={symbol}
+        account={account}
+        onUpdate={setAiState}
+      />
     </div>
   );
 }
@@ -469,44 +561,6 @@ function IndicatorsModal({
           sub-panes below it. All 22 are computed from the live candle series.
         </p>
       </div>
-    </Modal>
-  );
-}
-
-function AiModal({ open, onClose, symbol }: { open: boolean; onClose: () => void; symbol: string }) {
-  const [data, setData] = useState<{ signal: string; trend: string; volatility: string; buyStrength: number; sellStrength: number; changePct: number } | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    api<typeof data>('/auto-trade/signals').then(setData).catch(() => {});
-  }, [open]);
-  return (
-    <Modal open={open} onClose={onClose} title="AI market read" width={460}>
-      {!data ? <p className="text-sm text-[var(--muted)]">Analysing…</p> : (
-        <div className="space-y-3 text-sm">
-          <p className="text-[var(--muted)]">Momentum read for <span className="font-semibold text-[var(--text)]">{symbol}</span> over the last two minutes.</p>
-          <div className="grid grid-cols-3 gap-2">
-            {[['Signal', data.signal], ['Trend', data.trend], ['Volatility', data.volatility]].map(([k, v]) => (
-              <div key={k} className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2 text-center">
-                <p className="text-[10px] uppercase tracking-wide text-[var(--muted)]">{k}</p>
-                <p className="font-semibold">{v}</p>
-              </div>
-            ))}
-          </div>
-          <div>
-            <div className="mb-1 flex justify-between text-xs text-[var(--muted)]"><span>BUY strength</span><span>{data.buyStrength}%</span></div>
-            <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-3)]">
-              <div className="h-full rounded-full bg-emerald-500" style={{ width: `${data.buyStrength}%` }} />
-            </div>
-            <div className="mb-1 mt-2 flex justify-between text-xs text-[var(--muted)]"><span>SELL strength</span><span>{data.sellStrength}%</span></div>
-            <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-3)]">
-              <div className="h-full rounded-full bg-red-500" style={{ width: `${data.sellStrength}%` }} />
-            </div>
-          </div>
-          <p className="text-[11px] text-[var(--muted)]">
-            Derived from the platform price series (change {data.changePct}%). This is not investment advice.
-          </p>
-        </div>
-      )}
     </Modal>
   );
 }

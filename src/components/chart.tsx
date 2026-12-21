@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import * as ta from '@/lib/indicators';
 import type { Candle } from '@/lib/indicators';
+import { payoutPrice, lossPrice, projectedPnl, type SerializedTrade } from '@/lib/trade-math';
 
 export type Tool = 'none' | 'trend' | 'horizontal' | 'ray' | 'fib';
 
@@ -236,8 +237,18 @@ function buildPanes(candles: Candle[], selected: string[]): PaneDef[] {
 /* Main chart                                                          */
 /* ------------------------------------------------------------------ */
 
+const SHORT_INDICATOR: Record<string, string> = {
+  'EMA 20': 'EMA', 'SMA 50': 'SMA', 'SMA 200': 'SMA 200', 'Bollinger Bands': 'BOLLINGER',
+  'Ichimoku Cloud': 'ICHIMOKU', 'Parabolic SAR': 'PSAR', 'VWAP': 'VWAP',
+  'SuperTrend': 'SUPERTREND', 'Donchian Channels': 'DONCHIAN', 'RSI 14': 'RSI',
+  'MACD': 'MACD', 'Stochastic': 'STOCHASTIC', 'CCI': 'CCI', 'Williams %R': 'WILLIAMS %R',
+  'Momentum': 'MOMENTUM', 'ROC': 'ROC', 'Ultimate Oscillator': 'ULTIMATE', 'ATR': 'ATR',
+  'ADX': 'ADX', 'OBV': 'OBV', 'MFI': 'MFI', 'Aroon': 'AROON',
+};
+
 export function TradingChart({
   symbol, digits, kind, tf, tool, indicators, clearSignal, onPrice, payout, socialMarkers = true,
+  activeIndicator, aiIndicator, openTrade,
 }: {
   symbol: string;
   digits: number;
@@ -249,6 +260,9 @@ export function TradingChart({
   onPrice?: (p: number) => void;
   payout?: number;
   socialMarkers?: boolean;
+  activeIndicator?: string | null;
+  aiIndicator?: string | null;
+  openTrade?: SerializedTrade | null;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -384,8 +398,14 @@ export function TradingChart({
   }, [symbol, tf, kind, digits, tool]);
 
   /* overlays */
-  const overlays = useMemo(() => buildOverlays(candles, indicators), [candles, indicators]);
-  const panes = useMemo(() => buildPanes(candles, indicators), [candles, indicators]);
+  const effectiveIndicators = useMemo(() => {
+    const set = new Set(indicators);
+    if (aiIndicator === 'EMA' && !set.has('EMA 20')) set.add('EMA 20');
+    return [...set];
+  }, [indicators, aiIndicator]);
+  const overlays = useMemo(() => buildOverlays(candles, effectiveIndicators), [candles, effectiveIndicators]);
+  const panes = useMemo(() => buildPanes(candles, effectiveIndicators), [candles, effectiveIndicators]);
+  const indicatorBadge = activeIndicator || (indicators[0] ? (SHORT_INDICATOR[indicators[0]] ?? indicators[0].toUpperCase()) : null);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -436,6 +456,49 @@ export function TradingChart({
       const xOf = (t: number) => chart.timeScale().timeToCoordinate(t as UTCTimestamp);
       const yOf = (p: number) => series.priceToCoordinate(p);
 
+      const drawTradeLine = (price: number, color: string, label: string) => {
+        const y = yOf(price);
+        if (y === null || y < 0 || y > rect.height) return;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(rect.width - 78, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(label, rect.width - 84, Math.max(12, y - 5));
+        ctx.restore();
+      };
+
+      if (openTrade && openTrade.status === 'OPEN' && openTrade.symbol === symbol) {
+        const cur = last && Number.isFinite(last) ? last : openTrade.entryPrice;
+        const pnl = projectedPnl(openTrade, cur, digits);
+        const ahead = pnl >= 0;
+        drawTradeLine(openTrade.entryPrice, ahead ? '#22c55e' : '#ef4444', `Entry ${openTrade.entryPrice.toFixed(digits)}`);
+        drawTradeLine(payoutPrice(openTrade, digits), '#22c55e', `+$${(openTrade.stake * openTrade.payoutRate).toFixed(2)}`);
+        drawTradeLine(lossPrice(openTrade, digits), '#ef4444', `-$${openTrade.stake.toFixed(2)}`);
+
+        if (openTrade.createdAt) {
+          const createdSec = Math.floor(new Date(openTrade.createdAt).getTime() / 1000);
+          const xEntry = xOf(createdSec);
+          const yEntry = yOf(openTrade.entryPrice);
+          if (xEntry !== null && yEntry !== null) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(xEntry, yEntry, 4.5, 0, Math.PI * 2);
+            ctx.strokeStyle = ahead ? '#22c55e' : '#ef4444';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+
       for (const d of drawings) {
         const x1 = xOf(d.p1.time); const y1 = yOf(d.p1.price);
         if (x1 === null || y1 === null) continue;
@@ -481,18 +544,28 @@ export function TradingChart({
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(draw);
       ro.disconnect();
     };
-  }, [drawings, digits, symbol, tf, kind, epoch]);
+  }, [drawings, digits, symbol, tf, kind, epoch, last, openTrade]);
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto">
       <div className="relative min-h-[240px] flex-1">
         <div ref={wrapRef} className="absolute inset-0" />
         <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
-        {last !== null && (
-          <div className="absolute left-2 top-2 z-10 rounded-md bg-[#3B82F6] px-2 py-0.5 text-[11px] font-semibold text-white shadow">
-            {last.toFixed(digits)}
-          </div>
-        )}
+        <div className="pointer-events-none absolute left-2 top-2 z-10 flex items-center gap-1.5">
+          {indicatorBadge && (
+            <span
+              data-testid="active-indicator"
+              className="rounded-md border border-[var(--border)] bg-[var(--surface)]/85 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--muted)] shadow-sm backdrop-blur"
+            >
+              {indicatorBadge}
+            </span>
+          )}
+          {last !== null && (
+            <span className="rounded-md bg-[#3B82F6] px-2 py-0.5 text-[11px] font-semibold text-white shadow" data-testid="chart-last-price">
+              {last.toFixed(digits)}
+            </span>
+          )}
+        </div>
         <div className="pointer-events-none absolute bottom-2 left-2 z-10 text-[10px] text-[var(--muted-2)]">
           {pendingRef.current ? 'Click second point to finish drawing' : 'Drag to explore'}
         </div>

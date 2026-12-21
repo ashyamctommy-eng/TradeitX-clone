@@ -119,10 +119,6 @@ export default function DepositOptionsPage() {
           </label>
         </div>
 
-        <div className="mt-4 flex items-start gap-2 rounded-lg border border-red-500/25 bg-red-500/8 px-3 py-2 text-[11px] text-red-300/90">
-          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
-          <span><span className="font-semibold">Risk Warning.</span> Trading is risky. You may lose your deposited funds. Only deposit what you can afford to lose. Funds cannot be reversed once deposited.</span>
-        </div>
       </div>
 
       {/* FX */}
@@ -209,7 +205,7 @@ export default function DepositOptionsPage() {
             <p className="mt-0.5 text-[10px] text-[var(--muted)]">
               {gw?.palpluss?.configured
                 ? `Rate ${gw.palpluss.depositRate} KES/USD · ${gw.palpluss.environment}`
-                : 'Gateway not configured — request will be simulated locally'}
+                : 'Gateway not configured — request will be queued for review'}
             </p>
           </div>
           <p className="text-[11px] text-[var(--muted)]">Deposits are credited only after the M-Pesa confirmation is received. You can track the request on the next screen.</p>

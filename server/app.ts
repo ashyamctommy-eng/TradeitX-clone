@@ -6,6 +6,7 @@ import { authRoutes } from './routes/auth.js';
 import { tradingRoutes } from './routes/trading.js';
 import { paymentRoutes } from './routes/payments.js';
 import { adminRoutes } from './routes/admin.js';
+import { aiTraderRoutes } from './routes/aiTrader.js';
 
 export type ApiAppOptions = {
   /**
@@ -35,6 +36,7 @@ export async function buildApiApp(options: ApiAppOptions = {}): Promise<FastifyI
   await app.register(tradingRoutes, { prefix: '/api' });
   await app.register(paymentRoutes, { prefix: '/api' });
   await app.register(adminRoutes, { prefix: '/api' });
+  await app.register(aiTraderRoutes, { prefix: '/api' });
 
   app.setErrorHandler((err, _req, reply) => {
     const status = (err as { statusCode?: number }).statusCode ?? 500;

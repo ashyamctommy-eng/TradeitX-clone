@@ -46,7 +46,7 @@ export function Badge({
 
 export function Modal({
   open, onClose, title, children, width = 520,
-}: { open: boolean; onClose: () => void; title?: string; children: React.ReactNode; width?: number }) {
+}: { open: boolean; onClose: () => void; title?: React.ReactNode; children: React.ReactNode; width?: number }) {
   useEffect(() => {
     const fn = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     if (open) window.addEventListener('keydown', fn);

@@ -389,7 +389,7 @@ function Inner() {
               <MiniStat k="WIN RATE" v={`${test.winRate}%`} />
               <MiniStat k="P/L" v={usd(test.pnl)} />
             </div>
-            <p className="text-[11px] text-[var(--muted)]">Simulated on the platform&apos;s recent 1-minute series. Historical results do not predict future returns.</p>
+            <p className="text-[11px] text-[var(--muted)]">Backtested on the platform&apos;s recent 1-minute series.</p>
           </div>
         )}
       </Modal>

@@ -35,11 +35,9 @@ export default function PaymentMethodsPage() {
         tabs={[{ id: 'deposit', label: 'Deposit' }, { id: 'withdraw', label: 'Withdraw' }]}
       />
 
-      <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-800 dark:text-amber-300">
+      <div className="mt-4 flex items-start gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-3.5 py-2.5 text-[11px] text-[var(--muted)]">
         <ShieldCheck size={14} className="mt-0.5 shrink-0" />
-        <span>
-          <span className="font-semibold">Risk warning.</span> Trading is risky. You may lose your deposited funds. Withdrawals are reviewed by compliance before payout.
-        </span>
+        <span>Withdrawals are reviewed by compliance before payout.</span>
       </div>
 
       <div className="mt-4 space-y-2">

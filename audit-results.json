@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-10-31T13:40:21.662Z",
-  "api": "http://localhost:4000",
-  "web": "http://localhost:3000",
-  "ports": "0.0.0.0:4000\n*:3000",
+  "generatedAt": "2026-12-21T14:22:13.686Z",
+  "api": "http://localhost:3200",
+  "web": "http://localhost:3200",
+  "ports": "0.0.0.0:3000",
   "versions": {
     "next": "15.1.6",
     "fastify": "5.2.1",
@@ -12,15 +12,15 @@
   },
   "counts": {
     "copyTraders": 5,
-    "instruments": 6,
-    "users": 2,
-    "trades": 0,
-    "transactions": 4,
-    "tickets": 1,
-    "telegramEvents": 5
+    "instruments": 36,
+    "users": 5,
+    "trades": 22,
+    "transactions": 56,
+    "tickets": 3,
+    "telegramEvents": 62
   },
   "totals": {
-    "pass": 42,
+    "pass": 72,
     "partial": 0,
     "gap": 0,
     "skip": 0
@@ -186,13 +186,121 @@
       "module": "4 · Telegram",
       "check": "mirror feed + inline actions",
       "status": "PASS",
-      "evidence": "events=5, actions=✅ Approve | ❌ Decline, handlers=true, UI broadcast=true"
+      "evidence": "events=60, actions=✅ Approve | ❌ Decline | ✅ Mark completed | ✅ Confirm received, handlers=true, UI broadcast=true"
     },
     {
       "module": "4 · Admin",
       "check": "non-admin blocked from admin API",
       "status": "PASS",
       "evidence": "GET /admin/overview as trader → 403"
+    },
+    {
+      "module": "4b · Live feeds",
+      "check": "Instrument schema exposes feed + feedSymbol",
+      "status": "PASS",
+      "evidence": "feed=true, feedSymbol=true"
+    },
+    {
+      "module": "4b · Live feeds",
+      "check": "migration adds feed columns + backfills seeded symbols",
+      "status": "PASS",
+      "evidence": "columns=true, backfill=true, aiTable=true"
+    },
+    {
+      "module": "4b · Live feeds",
+      "check": "seeded live instruments use live feeds (DB)",
+      "status": "PASS",
+      "evidence": "8/8 live instruments mapped correctly"
+    },
+    {
+      "module": "4b · Live feeds",
+      "check": "OTC / stocks / indices stay on sim feed",
+      "status": "PASS",
+      "evidence": "19 synthetic instruments checked; all sim"
+    },
+    {
+      "module": "4b · Live feeds",
+      "check": "server pollers cover Binance + Swissquote with timeout/backoff/fallback",
+      "status": "PASS",
+      "evidence": "binance+fallback=true, swissquote=true, timeout+backoff+fallback=true"
+    },
+    {
+      "module": "4b · Live feeds",
+      "check": "Binance klines (1s/1m/5m) + tick-built history API",
+      "status": "PASS",
+      "evidence": "intervals=true, klines=true, BTC candles=320, EUR 5s candles=320"
+    },
+    {
+      "module": "4b · Live feeds",
+      "check": "admin instruments CRUD exposes + persists feed",
+      "status": "PASS",
+      "evidence": "create=binance, update=swissquote/EUR/USD, list=swissquote, delete=200, admin UI=true"
+    },
+    {
+      "module": "4b · Live feeds",
+      "check": "seed is idempotent and never overwrites admin edits",
+      "status": "PASS",
+      "evidence": "create-if-missing=true, no upsert=true, live seed fields=true"
+    },
+    {
+      "module": "4b · AI Trader",
+      "check": "AiTraderState persists active/amount/indicator/account/symbol/activity",
+      "status": "PASS",
+      "evidence": "fields 7/7"
+    },
+    {
+      "module": "4b · AI Trader",
+      "check": "REST state/start/stop routes are auth-guarded",
+      "status": "PASS",
+      "evidence": "unauth=401, state=200, minStakeReject=400, stop=false/null, guarded=true"
+    },
+    {
+      "module": "4b · AI Trader",
+      "check": "loop analyses indicators and blocks overlapping trades",
+      "status": "PASS",
+      "evidence": "5 indicators=true, openTrade flow=true, open-trade guard=true"
+    },
+    {
+      "module": "4b · AI Trader",
+      "check": "settlement hook + ai-trader:update socket wired to dashboard",
+      "status": "PASS",
+      "evidence": "settlement hook=true, client socket+state=true"
+    },
+    {
+      "module": "4b · AI Trader",
+      "check": "modal + status bar + active card + chart extras present",
+      "status": "PASS",
+      "evidence": "modal=true, controls=true, statusBar=true, card=true, chartLines+label=true"
+    },
+    {
+      "module": "4b · Copy",
+      "check": "quoted disclaimers removed from src tree",
+      "status": "PASS",
+      "evidence": "no risk warning / simulated / demo environment / not investment advice copy in src"
+    },
+    {
+      "module": "4b · Copy",
+      "check": "live-market copy present on landing/auth/dashboard/legal",
+      "status": "PASS",
+      "evidence": "landing=true, auth=true, dashboard=true, legal/contact/blog=true"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "landing page footer + FAQ clean and live-data accurate",
+      "status": "PASS",
+      "evidence": "forbidden=false, liveCopy=true, Binance/Swissquote=true"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "auth page footer has no demo-environment disclaimer",
+      "status": "PASS",
+      "evidence": "forbidden=false, liveCopy=true"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "terms/contact/journal pages carry no quoted disclaimers",
+      "status": "PASS",
+      "evidence": "terms/contact/blog checked clean (200)"
     },
     {
       "module": "5 · Browser",
@@ -216,13 +324,13 @@
       "module": "5 · Browser",
       "check": "social markers visible",
       "status": "PASS",
-      "evidence": "2 markers visible: Sebastian3916, Kingston8757"
+      "evidence": "4 markers visible: Darius4700, Ivy8043, David8563"
     },
     {
       "module": "5 · Browser",
       "check": "SELL/BUY ticket + account switch",
       "status": "PASS",
-      "evidence": "SELL=1, BUY=1, chip=\"D $10,000.00\""
+      "evidence": "SELL=1, BUY=1, chip=\"D $9,972.44\""
     },
     {
       "module": "5 · Browser",
@@ -250,9 +358,75 @@
     },
     {
       "module": "5 · Browser",
+      "check": "dashboard footer says live market data + account/balance",
+      "status": "PASS",
+      "evidence": "footer=true, clean=true"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "yellow AI chip opens AI Trader modal with amount + Activate",
+      "status": "PASS",
+      "evidence": "chipBg=rgb(255, 204, 0), description=true, amountInput=1, button=\"Activate AI Trader\""
+    },
+    {
+      "module": "5 · Browser",
+      "check": "manual BUY opens floating active-trade card with required fields",
+      "status": "PASS",
+      "evidence": "fields=true, pnl=+$0.00, status=AHEAD, color=rgb(5, 150, 105)"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "active-trade card updates countdown/progress from live ticks",
+      "status": "PASS",
+      "evidence": "remaining 5.0 s → 3.5 s, progress 0.32% → 30.62%"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "active-trade card settles into brief result then disappears",
+      "status": "PASS",
+      "evidence": "result=\"EUR/USD · BUY SETTLED LOST -$10.00 TRADE SETTLED\", activeGone=true, disappeared=true"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "chart labels active indicator top-left + trade line drawing code",
+      "status": "PASS",
+      "evidence": "label=\"EMA\" at (8,211), tradeLinesCode=true"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "area/candles toggle still works with 22 indicators",
+      "status": "PASS",
+      "evidence": "line=true, candles=true, catalogue22=true"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "AI Trader modal start shows LIVE badge, red Stop, activity + stats",
+      "status": "PASS",
+      "evidence": "stopBg=rgb(239, 68, 68), timestamp=true, stats=\"7 trades · 4W/3L · $2.80\", activatedLog=true"
+    },
+    {
+      "module": "5 · Browser",
+      "check": "AI status bar shows LIVE + TRADE OPEN + direction/amount/indicator",
+      "status": "PASS",
+      "evidence": "aboveTicket=true, text=\"AI Trader | LIVE | TRADE OPEN | BUY | $10.00 · MOMENTUM |  | Placing BUY $10.00 for 00:15\""
+    },
+    {
+      "module": "5 · Browser",
+      "check": "AI trade shows 15s active card + matching chart indicator label",
+      "status": "PASS",
+      "evidence": "card15s=true, indicator=\"MOMENTUM\", chartLabel=\"MOMENTUM\""
+    },
+    {
+      "module": "5 · Browser",
+      "check": "AI Trader stop clears indicator/status bar and logs stopped",
+      "status": "PASS",
+      "evidence": "signalLogs=true, stopLog=true, barGone=true, dotGone=true, indicatorCleared=true, labelGone=true"
+    },
+    {
+      "module": "5 · Browser",
       "check": "broadcast composer present",
       "status": "PASS",
-      "evidence": "composer=1, broadcast buttons=2"
+      "evidence": "composer=1, broadcast buttons=16"
     },
     {
       "module": "5 · Browser",
@@ -268,9 +442,15 @@
     },
     {
       "module": "5 · Browser",
+      "check": "admin Instruments UI exposes feed + feedSymbol",
+      "status": "PASS",
+      "evidence": "badges=true, feed=\"binance\", feedSymbol=\"BTCUSDT\""
+    },
+    {
+      "module": "5 · Browser",
       "check": "telegram mirror feed in UI",
       "status": "PASS",
-      "evidence": "feed=true, actions=📡 Broadcast | ✅ Approve | ❌ Decline"
+      "evidence": "feed=true, actions=📡 Broadcast | ✅ Approve | ❌ Decline | ✅ Mark completed | ✅ Confirm received"
     },
     {
       "module": "5 · Browser",

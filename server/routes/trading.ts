@@ -25,7 +25,7 @@ export async function tradingRoutes(app: FastifyInstance) {
     const q = req.query as { tf?: string };
     const map: Record<string, number> = { '5s': 5, '15s': 15, '30s': 30, '1m': 60, '5m': 300 };
     const seconds = map[q.tf ?? '1m'] ?? 60;
-    return { symbol: decoded, tf: q.tf ?? '1m', candles: market.candles(decoded, seconds) };
+    return { symbol: decoded, tf: q.tf ?? '1m', candles: await market.getCandles(decoded, seconds) };
   });
 
   app.get('/trades', { preHandler: requireUser }, async (req) => {

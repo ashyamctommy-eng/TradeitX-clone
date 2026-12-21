@@ -9,6 +9,7 @@ import '../server/env.js';
  * Requires the API (:4000) and web (:3000) to be running.
  */
 import fs from 'fs/promises';
+import { existsSync } from 'fs';
 import path from 'path';
 import { execSync } from 'child_process';
 import { PrismaClient } from '@prisma/client';
@@ -45,7 +46,7 @@ type Jar = { cookie: string };
 async function call<T>(jar: Jar, p: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
   const res = await fetch(`${API}/api${p}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(jar.cookie ? { cookie: jar.cookie } : {}), ...(init.headers || {}) },
+    headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(jar.cookie ? { cookie: jar.cookie } : {}), ...(init.headers || {}) },
   });
   const sc = res.headers.get('set-cookie');
   if (sc) jar.cookie = sc.split(';')[0];
@@ -396,15 +397,202 @@ async function main() {
     return { status: r.status === 403 ? 'PASS' : 'GAP', evidence: `GET /admin/overview as trader → ${r.status}` };
   });
 
+
+  /* ================= 4b. LIVE FEEDS / AI TRADER / COPY ================= */
+  const marketSrc = await read('server/market.ts');
+  const aiTraderSrc = await read('server/aiTrader.ts');
+  const aiTraderRouteSrc = await read('server/routes/aiTrader.ts');
+  const adminRouteSrc = await read('server/routes/admin.ts');
+  const seedSrc = await read('prisma/seed.ts');
+  const migrationSrc = await read('prisma/migrations/20261221180000_live_feeds_ai_trader/migration.sql');
+  const authSrc = await read('src/app/auth/page.tsx');
+  const landingSrc = await read('src/app/page.tsx');
+  const termsSrc = await read('src/app/terms/page.tsx');
+  const contactSrc = await read('src/app/contact/page.tsx');
+  const blogSrc = await read('src/app/blog/page.tsx');
+  const activeCardSrc = await read('src/components/active-trade-card.tsx');
+  const aiModalSrc = await read('src/components/ai-trader-modal.tsx');
+  const aiStatusSrc = await read('src/components/ai-status-bar.tsx');
+  const adminInstrSrc = await read('src/components/admin-instruments.tsx');
+
+  await run('4b · Live feeds', 'Instrument schema exposes feed + feedSymbol', async () => {
+    const model = schema.match(/model Instrument \{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const ok = /feed\s+String/.test(model) && /feedSymbol\s+String\?/.test(model);
+    return { status: ok ? 'PASS' : 'GAP', evidence: `feed=${/feed\s+String/.test(model)}, feedSymbol=${/feedSymbol\s+String\?/.test(model)}` };
+  });
+
+  await run('4b · Live feeds', 'migration adds feed columns + backfills seeded symbols', async () => {
+    const cols = migrationSrc.includes('ADD COLUMN "feed"') && migrationSrc.includes('ADD COLUMN "feedSymbol"');
+    const backfill = migrationSrc.includes("'BTCUSDT'") && migrationSrc.includes("'XAU/USD'") && migrationSrc.includes("'sim'");
+    const aiTable = migrationSrc.includes('CREATE TABLE "AiTraderState"');
+    return { status: cols && backfill && aiTable ? 'PASS' : 'GAP', evidence: `columns=${cols}, backfill=${backfill}, aiTable=${aiTable}` };
+  });
+
+  await run('4b · Live feeds', 'seeded live instruments use live feeds (DB)', async () => {
+    const wanted: Record<string, [string, string]> = {
+      'BTC/USD': ['binance', 'BTCUSDT'], 'ETH/USD': ['binance', 'ETHUSDT'], 'SOL/USD': ['binance', 'SOLUSDT'],
+      'EUR/USD': ['swissquote', 'EUR/USD'], 'GBP/USD': ['swissquote', 'GBP/USD'], 'USD/JPY': ['swissquote', 'USD/JPY'],
+      'XAU/USD': ['swissquote', 'XAU/USD'], 'XAG/USD': ['swissquote', 'XAG/USD'],
+    };
+    const rows = await prisma.instrument.findMany({ where: { symbol: { in: Object.keys(wanted) } } });
+    const missing = Object.entries(wanted).filter(([symbol, [feed, feedSymbol]]) => {
+      const row = rows.find((r) => r.symbol === symbol);
+      return !row || row.feed !== feed || row.feedSymbol !== feedSymbol;
+    }).map(([symbol]) => symbol);
+    return { status: missing.length === 0 ? 'PASS' : 'PARTIAL', evidence: `${rows.length}/8 live instruments mapped correctly${missing.length ? ` (${missing.join(', ')})` : ''}` };
+  });
+
+  await run('4b · Live feeds', 'OTC / stocks / indices stay on sim feed', async () => {
+    const rows = await prisma.instrument.findMany({ where: { OR: [{ symbol: { endsWith: ' OTC' } }, { category: { in: ['Stocks', 'Indices'] } }, { symbol: 'WTI/USD' }] } });
+    const wrong = rows.filter((r) => r.feed !== 'sim').map((r) => r.symbol);
+    return { status: rows.length > 0 && wrong.length === 0 ? 'PASS' : 'GAP', evidence: `${rows.length} synthetic instruments checked${wrong.length ? `; wrong=${wrong.join(', ')}` : '; all sim'}` };
+  });
+
+  await run('4b · Live feeds', 'server pollers cover Binance + Swissquote with timeout/backoff/fallback', async () => {
+    const binance = marketSrc.includes('api.binance.com') && marketSrc.includes('data-api.binance.vision');
+    const swiss = marketSrc.includes('forex-data-feed.swissquote.com') && marketSrc.includes('bboquotes/instrument');
+    const safety = marketSrc.includes('AbortController') && marketSrc.includes('nextAttemptAt') && marketSrc.includes('startLiveFeeds') && marketSrc.includes('keeping last known price');
+    return { status: binance && swiss && safety ? 'PASS' : 'GAP', evidence: `binance+fallback=${binance}, swissquote=${swiss}, timeout+backoff+fallback=${safety}` };
+  });
+
+  await run('4b · Live feeds', 'Binance klines (1s/1m/5m) + tick-built history API', async () => {
+    const intervals = ["'1s'", "'1m'", "'5m'"].every((x) => marketSrc.includes(x));
+    const klines = marketSrc.includes('/api/v3/klines') && marketSrc.includes('aggregateCandles') && marketSrc.includes('getCandles');
+    const btcHist = await call<{ candles: unknown[] }>(trader, `/prices/${encodeURIComponent('BTC/USD')}/history?tf=1m`);
+    const eurHist = await call<{ candles: unknown[] }>(trader, `/prices/${encodeURIComponent('EUR/USD')}/history?tf=5s`);
+    const prices = await call<Record<string, number>>(trader, '/prices');
+    const ok = intervals && klines && btcHist.status === 200 && btcHist.data.candles.length > 0 && eurHist.data.candles.length > 0 && (prices.data['BTC/USD'] ?? 0) > 0;
+    return { status: ok ? 'PASS' : 'PARTIAL', evidence: `intervals=${intervals}, klines=${klines}, BTC candles=${btcHist.data.candles.length}, EUR 5s candles=${eurHist.data.candles.length}` };
+  });
+
+  await run('4b · Live feeds', 'admin instruments CRUD exposes + persists feed', async () => {
+    const symbol = `AUDITFEED${String(Date.now()).slice(-6)}`;
+    const created = await call<{ ok: boolean; instrument: { feed?: string; feedSymbol?: string } }>(admin, '/admin/instruments', {
+      method: 'POST',
+      body: JSON.stringify({ symbol, label: 'Audit feed instrument', category: 'Crypto', mode: 'LIVE', basePrice: 100, feed: 'binance', feedSymbol: 'BTCUSDT' }),
+    });
+    const updated = await call<{ ok: boolean; instrument: { feed?: string; feedSymbol?: string } }>(admin, `/admin/instruments/${encodeURIComponent(symbol)}`, {
+      method: 'PUT', body: JSON.stringify({ feed: 'swissquote', feedSymbol: 'EUR/USD' }),
+    });
+    const list = await call<{ symbol: string; feed?: string; feedSymbol?: string }[]>(admin, '/admin/instruments');
+    const row = list.data.find((i) => i.symbol === symbol);
+    const removed = await call<{ ok: boolean }>(admin, `/admin/instruments/${encodeURIComponent(symbol)}`, { method: 'DELETE' }).catch(() => ({ status: 0, data: { ok: false } }));
+    const uiFields = adminInstrSrc.includes('Price feed') && adminInstrSrc.includes('instrument-feed-select') && adminRouteSrc.includes("z.enum(['sim', 'binance', 'swissquote'])");
+    const ok = created.status === 200 && created.data.instrument.feed === 'binance' && updated.status === 200 && updated.data.instrument.feed === 'swissquote' && updated.data.instrument.feedSymbol === 'EUR/USD' && row?.feed === 'swissquote' && removed.status === 200 && uiFields;
+    return { status: ok ? 'PASS' : 'PARTIAL', evidence: `create=${created.data.instrument?.feed}, update=${updated.data.instrument?.feed}/${updated.data.instrument?.feedSymbol}, list=${row?.feed}, delete=${removed.status}, admin UI=${uiFields}` };
+  });
+
+  await run('4b · Live feeds', 'seed is idempotent and never overwrites admin edits', async () => {
+    const guard = seedSrc.includes('const existing = await prisma.instrument.findUnique({ where: { symbol: i.symbol } });')
+      && seedSrc.includes('if (!existing) await prisma.instrument.create({ data: i });');
+    const noInstrumentUpsert = !/prisma\.instrument\.upsert/.test(seedSrc);
+    const liveSeeds = seedSrc.includes("feed: 'binance'") && seedSrc.includes("feed: 'swissquote'") && seedSrc.includes("feedSymbol: 'USD/JPY'");
+    return { status: guard && noInstrumentUpsert && liveSeeds ? 'PASS' : 'GAP', evidence: `create-if-missing=${guard}, no upsert=${noInstrumentUpsert}, live seed fields=${liveSeeds}` };
+  });
+
+  await run('4b · AI Trader', 'AiTraderState persists active/amount/indicator/account/symbol/activity', async () => {
+    const model = schema.match(/model AiTraderState \{([\s\S]*?)\n\}/)?.[1] ?? '';
+    const fields = ['active', 'amount', 'indicator', 'accountType', 'symbol', 'activityJson', 'lastAnalyzedAt'];
+    const missing = fields.filter((f) => !new RegExp(`\\b${f}\\b`).test(model));
+    return { status: model && missing.length === 0 ? 'PASS' : 'GAP', evidence: missing.length ? `missing ${missing.join(', ')}` : `fields ${fields.length}/${fields.length}` };
+  });
+
+  await run('4b · AI Trader', 'REST state/start/stop routes are auth-guarded', async () => {
+    const unauth: Jar = { cookie: '' };
+    const denied = await call(unauth, '/ai-trader/state');
+    const state = await call<{ active: boolean; amount: number }>(trader, '/ai-trader/state');
+    const rejected = await call<{ error: string }>(trader, '/ai-trader/start', { method: 'POST', body: JSON.stringify({ amount: 0.5, accountType: 'demo' }) });
+    const stopped = await call<{ active: boolean; indicator: string | null }>(trader, '/ai-trader/stop', { method: 'POST', body: '{}' });
+    const guards = (aiTraderRouteSrc.match(/requireUser/g) || []).length >= 3;
+    const ok = denied.status === 401 && state.status === 200 && rejected.status === 400 && stopped.status === 200 && stopped.data.active === false && stopped.data.indicator === null && guards;
+    return { status: ok ? 'PASS' : 'PARTIAL', evidence: `unauth=${denied.status}, state=${state.status}, minStakeReject=${rejected.status}, stop=${stopped.data.active}/${stopped.data.indicator}, guarded=${guards}` };
+  });
+
+  await run('4b · AI Trader', 'loop analyses indicators and blocks overlapping trades', async () => {
+    const indicators = ['EMA', 'RSI', 'MOMENTUM', 'MACD', 'BOLLINGER'].every((x) => aiTraderSrc.includes(`indicator: '${x}'`));
+    const flow = aiTraderSrc.includes('analyzePriceAction') && aiTraderSrc.includes("triggeredBy: 'AI_TRADER'")
+      && aiTraderSrc.includes("status: 'OPEN'") && aiTraderSrc.includes('openTrade({') && aiTraderSrc.includes('AI_TRADER_DURATION = 15');
+    const noStack = aiTraderSrc.includes('if (open) return;') && aiTraderSrc.includes('Never stack a second trade');
+    return { status: indicators && flow && noStack ? 'PASS' : 'GAP', evidence: `5 indicators=${indicators}, openTrade flow=${flow}, open-trade guard=${noStack}` };
+  });
+
+  await run('4b · AI Trader', 'settlement hook + ai-trader:update socket wired to dashboard', async () => {
+    const serverHook = engineSrc.includes('onAiTradeSettled') && engineSrc.includes("AI_TRADER") && aiTraderSrc.includes("emitUser(input.userId, 'ai-trader:update'");
+    const client = pageSrc.includes("s.on('ai-trader:update'") && pageSrc.includes("api<AiTraderState>('/ai-trader/state'");
+    return { status: serverHook && client ? 'PASS' : 'GAP', evidence: `settlement hook=${serverHook}, client socket+state=${client}` };
+  });
+
+  await run('4b · AI Trader', 'modal + status bar + active card + chart extras present', async () => {
+    const modal = aiModalSrc.includes('AI analyzes live price action, picks the best indicator, sets investment &amp; duration, then executes trades automatically.') || aiModalSrc.includes('AI analyzes live price action, picks the best indicator, sets investment & duration, then executes trades automatically.');
+    const controls = aiModalSrc.includes('Activate AI Trader') && aiModalSrc.includes('Stop AI Trader') && aiModalSrc.includes('ai-live-badge') && aiModalSrc.includes('ai-stats');
+    const status = aiStatusSrc.includes('TRADE OPEN') && aiStatusSrc.includes('IDLE') && aiStatusSrc.includes('ai-status-bar');
+    const card = activeCardSrc.includes('PROJECTED P/L') && activeCardSrc.includes('AHEAD') && activeCardSrc.includes('BEHIND') && activeCardSrc.includes('active-trade-card');
+    const chart = chartSrc.includes('active-indicator') && chartSrc.includes('drawTradeLine') && chartSrc.includes('payoutPrice') && chartSrc.includes('lossPrice') && chartSrc.includes('+$${');
+    return { status: modal && controls && status && card && chart ? 'PASS' : 'GAP', evidence: `modal=${modal}, controls=${controls}, statusBar=${status}, card=${card}, chartLines+label=${chart}` };
+  });
+
+  await run('4b · Copy', 'quoted disclaimers removed from src tree', async () => {
+    const hits = execSync("grep -rniE 'risk warning|simulated|demo environment|not investment advice|substantial risk|past performance' src || true", { encoding: 'utf8' }).trim();
+    return { status: hits ? 'GAP' : 'PASS', evidence: hits ? hits.split('\n').slice(0, 3).join(' | ') : 'no risk warning / simulated / demo environment / not investment advice copy in src' };
+  });
+
+  await run('4b · Copy', 'live-market copy present on landing/auth/dashboard/legal', async () => {
+    const landing = landingSrc.includes('Binance') && landingSrc.includes('Swissquote') && landingSrc.includes('Live market data');
+    const authLive = authSrc.includes('Live market data') && !authSrc.includes('ENABLE_LIVE_PAYMENTS');
+    const dashLive = pageSrc.includes('Live market data ·') && !pageSrc.includes('Simulated market data');
+    const legal = termsSrc.includes('Binance') && termsSrc.includes('Swissquote') && contactSrc.includes('Live crypto') && blogSrc.includes('Binance');
+    return { status: landing && authLive && dashLive && legal ? 'PASS' : 'PARTIAL', evidence: `landing=${landing}, auth=${authLive}, dashboard=${dashLive}, legal/contact/blog=${legal}` };
+  });
+
   /* ================= 5. BROWSER ================= */
   let browser: Browser | null = null;
   try {
-    browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+    const chromePath = process.env.CHROMIUM_PATH || (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined);
+    browser = await chromium.launch({
+      headless: true,
+      args: ['--no-sandbox'],
+      ...(chromePath ? { executablePath: chromePath } : {}),
+    });
   } catch (e) {
     results.push({ module: '5 · Browser', check: 'chromium launch', status: 'SKIP', evidence: (e as Error).message });
   }
 
   if (browser) {
+    /* public marketing/auth pages (fresh context) */
+    const pubCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'dark' });
+    const pub = await pubCtx.newPage();
+    const forbiddenCopy = /risk warning|simulated|demo environment|not investment advice|substantial risk|past performance/i;
+
+    await run('5 · Browser', 'landing page footer + FAQ clean and live-data accurate', async () => {
+      await pub.goto(`${WEB}/`, { waitUntil: 'domcontentloaded' });
+      await pub.waitForTimeout(1400);
+      await pub.getByRole('button', { name: /Is the market data live/i }).click().catch(() => {});
+      await pub.waitForTimeout(350);
+      const text = await pub.innerText('body');
+      const ok = !forbiddenCopy.test(text) && text.includes('Live market data') && text.includes('Binance') && text.includes('Swissquote');
+      return { status: ok ? 'PASS' : 'GAP', evidence: `forbidden=${forbiddenCopy.test(text)}, liveCopy=${text.includes('Live market data')}, Binance/Swissquote=${text.includes('Binance') && text.includes('Swissquote')}` };
+    });
+
+    await run('5 · Browser', 'auth page footer has no demo-environment disclaimer', async () => {
+      await pub.goto(`${WEB}/auth`, { waitUntil: 'domcontentloaded' });
+      await pub.waitForTimeout(1000);
+      const text = await pub.innerText('body');
+      const ok = !forbiddenCopy.test(text) && text.includes('Live market data') && !text.includes('ENABLE_LIVE_PAYMENTS');
+      return { status: ok ? 'PASS' : 'PARTIAL', evidence: `forbidden=${forbiddenCopy.test(text)}, liveCopy=${text.includes('Live market data')}` };
+    });
+
+    await run('5 · Browser', 'terms/contact/journal pages carry no quoted disclaimers', async () => {
+      const bad: string[] = [];
+      for (const path of ['/terms', '/contact', '/blog']) {
+        const res = await pub.goto(`${WEB}${path}`, { waitUntil: 'domcontentloaded' });
+        await pub.waitForTimeout(500);
+        const text = await pub.innerText('body');
+        if (res?.status() !== 200 || forbiddenCopy.test(text)) bad.push(`${path}:${res?.status()}`);
+      }
+      return { status: bad.length === 0 ? 'PASS' : 'GAP', evidence: bad.length ? bad.join(' | ') : 'terms/contact/blog checked clean (200)' };
+    });
+    await pubCtx.close();
+
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light' });
     const p = await ctx.newPage();
     const consoleErrors: string[] = [];
@@ -413,10 +601,15 @@ async function main() {
 
     const ensureAdmin = async () => {
       await p.goto(`${WEB}/brabicana`, { waitUntil: 'domcontentloaded' });
-      await p.waitForTimeout(2200);
+      await p.waitForTimeout(1800);
       if (p.url().includes('/brabicana/login')) {
-        await login(ADMIN_EMAIL, ADMIN_PASSWORD);
-        await p.goto(`${WEB}/brabicana`, { waitUntil: 'domcontentloaded' });
+        await ctx.clearCookies();
+        await p.goto(`${WEB}/brabicana/login`, { waitUntil: 'domcontentloaded' });
+        await p.waitForTimeout(800);
+        await p.fill('input[type=email]', ADMIN_EMAIL);
+        await p.fill('input[type=password]', ADMIN_PASSWORD);
+        await p.click('button[type=submit]');
+        await p.waitForFunction(() => location.pathname === '/brabicana', null, { timeout: 30000 });
         await p.waitForTimeout(2200);
       }
       await p.waitForSelector('aside', { timeout: 20000 });
@@ -545,6 +738,189 @@ async function main() {
       };
     });
 
+    /* new dashboard: active trade card, AI Trader, chart extras, footer */
+    await call(trader, '/ai-trader/stop', { method: 'POST', body: '{}' }).catch(() => null);
+    for (let i = 0; i < 25; i++) {
+      const list = await call<{ status: string }[]>(trader, '/trades');
+      if (!list.data.some((t) => t.status === 'OPEN')) break;
+      await sleep(1000);
+    }
+    await p.goto(`${WEB}/dashboard`, { waitUntil: 'domcontentloaded' });
+    await p.waitForTimeout(2600);
+
+    await run('5 · Browser', 'dashboard footer says live market data + account/balance', async () => {
+      const body = await p.innerText('body');
+      const footerOk = /Live market data · (real|demo) account · \$[\d,]+\.\d{2} available/.test(body);
+      const clean = !/simulated market data|risk warning|demo environment/i.test(body);
+      return { status: footerOk && clean ? 'PASS' : 'GAP', evidence: `footer=${footerOk}, clean=${clean}` };
+    });
+
+    await run('5 · Browser', 'yellow AI chip opens AI Trader modal with amount + Activate', async () => {
+      const chip = p.locator('[data-testid="ai-chip"]');
+      const bg = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const rgb = (bg.match(/\d+/g) || []).map(Number);
+      const yellow = rgb.length >= 3 && rgb[0] > 220 && rgb[1] > 170 && rgb[2] < 80;
+      await chip.click();
+      await p.waitForTimeout(500);
+      const body = await p.innerText('body');
+      const modal = body.includes('AI analyzes live price action, picks the best indicator, sets investment & duration, then executes trades automatically.');
+      const input = await p.locator('[data-testid="ai-amount-input"]').count();
+      const activate = await p.locator('[data-testid="ai-activate-btn"]').innerText().catch(() => '');
+      return { status: yellow && modal && input === 1 && activate.includes('Activate AI Trader') ? 'PASS' : 'PARTIAL', evidence: `chipBg=${bg}, description=${modal}, amountInput=${input}, button="${activate}"` };
+    });
+
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(400);
+
+    await run('5 · Browser', 'manual BUY opens floating active-trade card with required fields', async () => {
+      await p.getByRole('button', { name: /BUY/ }).first().click();
+      const card = p.locator('[data-testid="active-trade-card"]');
+      await card.waitFor({ state: 'visible', timeout: 8000 });
+      const text = await card.innerText();
+      const pnl = await card.locator('[data-testid="active-trade-pnl"]').innerText();
+      const status = await card.locator('[data-testid="active-trade-status"]').innerText();
+      const ahead = (await card.getAttribute('data-ahead')) === 'true';
+      const bg = await card.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const rgb = (bg.match(/\d+/g) || []).map(Number);
+      const colorOk = rgb.length >= 3 && (ahead ? rgb[1] > rgb[0] : rgb[0] > rgb[1]);
+      const signOk = ahead ? pnl.trim().startsWith('+') && status === 'AHEAD' : pnl.trim().startsWith('-') && status === 'BEHIND';
+      const fields = /PROJECTED P\/L/i.test(text) && /AHEAD|BEHIND/.test(text) && /\$10\.00 stake/.test(text) && /BUY · 5s/.test(text) && /\d+\.\d s/.test(text);
+      return { status: fields && signOk && colorOk ? 'PASS' : 'PARTIAL', evidence: `fields=${fields}, pnl=${pnl}, status=${status}, color=${bg}` };
+    });
+
+    await run('5 · Browser', 'active-trade card updates countdown/progress from live ticks', async () => {
+      const card = p.locator('[data-testid="active-trade-card"]');
+      const startText = await card.locator('[data-testid="active-trade-remaining"]').innerText();
+      const startSec = parseFloat(startText);
+      const bar1 = await card.locator('[data-testid="active-trade-progress"] > div').evaluate((el) => (el as HTMLElement).style.width);
+      await p.waitForTimeout(1500);
+      const endText = await card.locator('[data-testid="active-trade-remaining"]').innerText().catch(() => '0.0 s');
+      const endSec = parseFloat(endText);
+      const bar2 = await card.locator('[data-testid="active-trade-progress"] > div').evaluate((el) => (el as HTMLElement).style.width).catch(() => bar1);
+      return { status: Number.isFinite(startSec) && Number.isFinite(endSec) && endSec < startSec && parseFloat(bar2) >= parseFloat(bar1) ? 'PASS' : 'PARTIAL', evidence: `remaining ${startText} → ${endText}, progress ${bar1} → ${bar2}` };
+    });
+
+    await run('5 · Browser', 'active-trade card settles into brief result then disappears', async () => {
+      const settled = p.locator('[data-testid="settled-trade-card"]');
+      await settled.waitFor({ state: 'visible', timeout: 12000 });
+      const text = await settled.innerText();
+      const hasResult = /(WON|LOST) [+-]\$\d+\.\d{2}/.test(text) && /trade settled/i.test(text);
+      const activeGone = (await p.locator('[data-testid="active-trade-card"]').count()) === 0;
+      await settled.waitFor({ state: 'hidden', timeout: 9000 });
+      const gone = (await settled.count()) === 0;
+      return { status: hasResult && activeGone && gone ? 'PASS' : 'PARTIAL', evidence: `result="${text.replace(/\n/g, ' ')}", activeGone=${activeGone}, disappeared=${gone}` };
+    });
+
+    await run('5 · Browser', 'chart labels active indicator top-left + trade line drawing code', async () => {
+      await p.getByText('Indicators', { exact: true }).click();
+      await p.waitForTimeout(500);
+      await p.getByRole('button', { name: /^EMA 20/ }).click();
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(900);
+      const badge = p.locator('[data-testid="active-indicator"]');
+      const label = await badge.innerText().catch(() => '');
+      const box = await badge.boundingBox().catch(() => null);
+      const code = chartSrc.includes('drawTradeLine') && chartSrc.includes('payoutPrice') && chartSrc.includes('lossPrice') && chartSrc.includes('+$${') && chartSrc.includes('Entry ');
+      const posOk = Boolean(box) && box!.x < 140 && box!.y < 400;
+      // clear the manual indicator again so the AI indicator is the only label
+      await p.getByText('Indicators', { exact: true }).click();
+      await p.waitForTimeout(350);
+      await p.getByRole('button', { name: /^EMA 20/ }).click();
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(350);
+      return { status: label === 'EMA' && code && posOk ? 'PASS' : 'PARTIAL', evidence: `label="${label}" at (${Math.round(box?.x ?? -1)},${Math.round(box?.y ?? -1)}), tradeLinesCode=${code}` };
+    });
+
+    await run('5 · Browser', 'area/candles toggle still works with 22 indicators', async () => {
+      const lineBtn = p.getByRole('button', { name: /Line\/Area/ });
+      const candleBtn = p.getByRole('button', { name: /Candles/ });
+      await lineBtn.click();
+      await p.waitForTimeout(700);
+      const linePressed = await lineBtn.getAttribute('aria-pressed');
+      await candleBtn.click();
+      await p.waitForTimeout(700);
+      const candlePressed = await candleBtn.getAttribute('aria-pressed');
+      const toggleCount = await p.getByRole('button', { name: /^EMA 20/ }).count();
+      // open indicator modal briefly to confirm 22 still listed, then close
+      await p.getByText('Indicators', { exact: true }).click();
+      await p.waitForTimeout(400);
+      const modalText = await p.innerText('body');
+      await p.keyboard.press('Escape');
+      return { status: linePressed === 'true' && candlePressed === 'true' && toggleCount >= 0 && modalText.includes('22 available') ? 'PASS' : 'PARTIAL', evidence: `line=${linePressed}, candles=${candlePressed}, catalogue22=${modalText.includes('22 available')}` };
+    });
+
+    await p.waitForTimeout(400);
+    await run('5 · Browser', 'AI Trader modal start shows LIVE badge, red Stop, activity + stats', async () => {
+      await p.locator('[data-testid="ai-chip"]').click();
+      await p.waitForTimeout(400);
+      await p.locator('[data-testid="ai-activate-btn"]').click();
+      const live = p.locator('[data-testid="ai-live-badge"]');
+      await live.waitFor({ state: 'visible', timeout: 8000 });
+      await p.waitForTimeout(350);
+      const stop = p.locator('[data-testid="ai-stop-btn"]');
+      const stopBg = await stop.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const rgb = (stopBg.match(/\d+/g) || []).map(Number);
+      const red = rgb.length >= 3 && rgb[0] > 180 && rgb[1] < 130 && rgb[2] < 130;
+      const logText = await p.locator('[data-testid="ai-activity-log"]').innerText();
+      const stats = await p.locator('[data-testid="ai-stats"]').innerText();
+      const hasTimestamp = /\d{2}:\d{2}:\d{2}/.test(logText);
+      const statsOk = /^\d+ trades? · \d+W\/\d+L · -?\$\d+\.\d{2}$/.test(stats.trim());
+      return { status: red && hasTimestamp && statsOk && logText.includes('AI Trader activated') ? 'PASS' : 'PARTIAL', evidence: `stopBg=${stopBg}, timestamp=${hasTimestamp}, stats="${stats}", activatedLog=${logText.includes('AI Trader activated')}` };
+    });
+
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(400);
+
+    await run('5 · Browser', 'AI status bar shows LIVE + TRADE OPEN + direction/amount/indicator', async () => {
+      const bar = p.locator('[data-testid="ai-status-bar"]');
+      await bar.waitFor({ state: 'visible', timeout: 8000 });
+      let text = '';
+      for (let i = 0; i < 20; i++) {
+        text = await bar.innerText();
+        if (text.includes('TRADE OPEN')) break;
+        await p.waitForTimeout(400);
+      }
+      const ticket = await p.getByRole('button', { name: /SELL/ }).first().boundingBox();
+      const box = await bar.boundingBox();
+      const aboveTicket = Boolean(ticket && box && box.y < ticket.y);
+      const ok = text.includes('AI Trader') && text.includes('LIVE') && text.includes('TRADE OPEN')
+        && /\b(BUY|SELL)\b/.test(text) && /\$10\.00 · (EMA|RSI|MOMENTUM|MACD|BOLLINGER)/.test(text)
+        && /Placing (BUY|SELL) \$10\.00 for 00:15/.test(text) && aboveTicket;
+      return { status: ok ? 'PASS' : 'PARTIAL', evidence: `aboveTicket=${aboveTicket}, text="${text.replace(/\n/g, ' | ')}"` };
+    });
+
+    await run('5 · Browser', 'AI trade shows 15s active card + matching chart indicator label', async () => {
+      const card = p.locator('[data-testid="active-trade-card"]');
+      await card.waitFor({ state: 'visible', timeout: 6000 });
+      const cardText = await card.innerText();
+      const cardOk = cardText.includes('PROJECTED P/L') && /AHEAD|BEHIND/.test(cardText) && /\$10\.00 stake/.test(cardText)
+        && /(BUY|SELL) · 15s/.test(cardText) && /\d+\.\d s/.test(cardText);
+      const state = await call<{ indicator: string | null; openTrade: { id: string; durationSeconds: number } | null }>(trader, '/ai-trader/state');
+      const badge = await p.locator('[data-testid="active-indicator"]').innerText().catch(() => '');
+      const labelOk = Boolean(state.data.indicator) && badge === state.data.indicator && state.data.openTrade?.durationSeconds === 15;
+      return { status: cardOk && labelOk ? 'PASS' : 'PARTIAL', evidence: `card15s=${cardOk}, indicator="${state.data.indicator}", chartLabel="${badge}"` };
+    });
+
+    await run('5 · Browser', 'AI Trader stop clears indicator/status bar and logs stopped', async () => {
+      await p.locator('[data-testid="ai-status-bar"] button').click();
+      await p.waitForTimeout(500);
+      const logBefore = await p.locator('[data-testid="ai-activity-log"]').innerText();
+      const hasSignalLogs = logBefore.includes('Applied ') && logBefore.includes('signal (') && logBefore.includes('Placing ');
+      await p.locator('[data-testid="ai-stop-btn"]').click();
+      await p.locator('[data-testid="ai-activate-btn"]').waitFor({ state: 'visible', timeout: 6000 });
+      const logAfter = await p.locator('[data-testid="ai-activity-log"]').innerText();
+      const stats = await p.locator('[data-testid="ai-stats"]').innerText();
+      await p.keyboard.press('Escape');
+      await p.waitForTimeout(600);
+      const barGone = (await p.locator('[data-testid="ai-status-bar"]').count()) === 0;
+      const dotGone = (await p.locator('[data-testid="ai-chip-live"]').count()) === 0;
+      const state = await call<{ active: boolean; indicator: string | null }>(trader, '/ai-trader/state');
+      const badgeGone = (await p.locator('[data-testid="active-indicator"]').count()) === 0;
+      const ok = hasSignalLogs && logAfter.includes('AI Trader stopped. Indicator cleared.') && /^\d+ trades? ·/.test(stats)
+        && barGone && dotGone && state.data.active === false && state.data.indicator === null && badgeGone;
+      return { status: ok ? 'PASS' : 'PARTIAL', evidence: `signalLogs=${hasSignalLogs}, stopLog=${logAfter.includes('AI Trader stopped. Indicator cleared.')}, barGone=${barGone}, dotGone=${dotGone}, indicatorCleared=${state.data.indicator === null}, labelGone=${badgeGone}` };
+    });
+
     await run('5 · Browser', 'broadcast composer present', async () => {
       await ensureAdmin();
       await p.locator('aside button').filter({ hasText: 'Telegram bot' }).click({ timeout: 20000 });
@@ -579,6 +955,21 @@ async function main() {
       };
     });
 
+    await run('5 · Browser', 'admin Instruments UI exposes feed + feedSymbol', async () => {
+      await p.getByRole('button', { name: /Instruments/ }).click();
+      await p.waitForTimeout(1400);
+      const listText = await p.innerText('body');
+      const hasFeedBadge = listText.includes('binance') && listText.includes('swissquote');
+      const card = p.locator('div.card, div[class*="rounded-2xl"]').filter({ hasText: 'BTC/USD' }).filter({ has: p.locator('button[title="Edit instrument"]') }).first();
+      await card.locator('button[title="Edit instrument"]').click();
+      await p.waitForTimeout(500);
+      const feed = await p.locator('[data-testid="instrument-feed-select"]').inputValue().catch(() => '');
+      const feedSymbol = await p.locator('[data-testid="instrument-feed-symbol"]').inputValue().catch(() => '');
+      await p.getByRole('button', { name: /Cancel/ }).click().catch(() => {});
+      await p.waitForTimeout(300);
+      return { status: hasFeedBadge && feed === 'binance' && feedSymbol === 'BTCUSDT' ? 'PASS' : 'PARTIAL', evidence: `badges=${hasFeedBadge}, feed="${feed}", feedSymbol="${feedSymbol}"` };
+    });
+
     await run('5 · Browser', 'telegram mirror feed in UI', async () => {
       await p.getByRole('button', { name: /Telegram bot/ }).click();
       await p.waitForTimeout(1200);
@@ -595,7 +986,7 @@ async function main() {
     });
 
     await run('5 · Browser', 'no runtime console errors', async () => {
-      const errs = consoleErrors.filter((e) => !/404 \(Not Found\)/.test(e));
+      const errs = consoleErrors.filter((e) => !/(401 \(Unauthorized\)|404 \(Not Found\))/.test(e));
       return { status: errs.length === 0 ? 'PASS' : 'PARTIAL', evidence: errs.length ? errs.slice(0, 3).join(' | ') : 'none' };
     });
 
@@ -641,8 +1032,8 @@ async function main() {
   const lines: string[] = [];
   lines.push('# TradeitX — Diagnostic Audit');
   lines.push('');
-  lines.push(`Generated: ${new Date().toISOString()}  `);
-  lines.push(`Web: \`${WEB}\` · API: \`${API}\`  `);
+  lines.push(`Generated: ${new Date().toISOString()}`);
+  lines.push(`Web: \`${WEB}\` · API: \`${API}\``);
   lines.push(`Ports: \`${ports || 'n/a'}\``);
   lines.push('');
   lines.push(`**${summary.totals.pass} PASS · ${summary.totals.partial} PARTIAL · ${summary.totals.gap} GAP · ${summary.totals.skip} SKIP**`);

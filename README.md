@@ -48,18 +48,20 @@ tradeitx-platform/
 │   ├── app.ts               Fastify routes/plugins (API, Socket.io, optional page proxy)
 │   ├── index.ts             standalone Fastify API for local dev / PM2
 │   ├── auth.ts              JWT cookie, requireUser / requireAdmin
-│   ├── market.ts            price simulator, candle aggregation, history
+│   ├── market.ts            live feeds (Binance + Swissquote), OTC pricing engine, candles, history
 │   ├── engine.ts            settlement, auto-trade, copy-trade, ai:telemetry
+│   ├── aiTrader.ts          AI Trader state, indicator selection, loop, settlement hook
 │   ├── realtime.ts          Socket.io rooms (user / admin / ticket / market / ai)
 │   ├── telegram.ts          Bot API send + callback_query long-polling
 │   ├── services/            treasury, deposits, gateway settings
-│   └── routes/              auth, trading, payments, admin
+│   └── routes/              auth, trading, aiTrader, payments, admin
 ├── src/
 │   ├── app/(app)/           terminal and trader routes
 │   ├── app/brabicana/       management portal
 │   ├── app/admin/           hard 404
-│   ├── components/          shell, chart, copy drawer, gateway panel, UI kit
+│   ├── components/          shell, chart, active-trade card, AI Trader modal/status, copy drawer, UI kit
 │   ├── lib/indicators.ts    22 technical indicators (pure functions)
+│   ├── lib/trade-math.ts    projected P/L, target lines, countdown helpers
 │   └── services/            PalPluss + NOWPayments clients
 ├── scripts/                 smoke, audit, webhook tests, demo reset
 ├── Procfile                 Heroku release + web commands
@@ -72,10 +74,10 @@ tradeitx-platform/
 
 | Route | Purpose |
 |---|---|
-| `/` | Public landing page (hero, steps, feature cards, guides, FAQ, footer) with signed-out CTAs routed through `/auth?next=/dashboard` |
+| `/` | Public landing page (hero, steps, feature cards, guides, FAQ with live-feed answers, footer) with signed-out CTAs routed through `/auth?next=/dashboard` |
 | `/auth` | Sign in / sign up; honours `next` / `redirect` and returns to the requested app route |
 | `/blog` · `/contact` · `/terms` | Public journal, support contact and terms/risk pages |
-| `/dashboard` | Terminal: 105 px header, DB-backed grouped market picker, Line/Area + candles toggle (default candles), 22 indicators, drawing tools, social feed, SELL/BUY ticket, R/D switcher |
+| `/dashboard` | Terminal: 105 px header, DB-backed grouped market picker, Line/Area + candles toggle, 22 indicators, drawing tools, social feed, floating active-trade card, yellow AI Trader chip/modal + status bar, SELL/BUY ticket, R/D switcher |
 | `/auto-trade` | DB-backed strategies, config, `ai:telemetry` stream, radial gauges, history |
 | `/finances` | Balances, deposit/withdraw, recent activity |
 | `/transactions` | Filters + CSV export |
@@ -93,12 +95,17 @@ tradeitx-platform/
 ## Features
 
 ### Terminal
+- **Live market data**: server-side pollers fetch crypto tickers from Binance (primary host with `data-api.binance.vision` fallback) and FX/metals quotes from Swissquote (~1.5 s), with request timeouts, exponential backoff and graceful fallback to the last known price. Binance klines drive 1s/1m/5m crypto history; Swissquote and OTC ticks build candle history. Live price ticks stream over Socket.io (`market:tick`) and are used for entries and settlement.
+- Instrument `feed` (`sim` · `binance` · `swissquote`) + optional `feedSymbol` in Prisma; admin Instruments CRUD exposes both fields. Seeded live instruments map to their feeds; OTC, stocks, indices and WTI stay on `sim`. Seed only creates missing rows so admin edits survive redeploys.
+- **Floating active-trade card** (top-right over the chart): direction + symbol, live projected P/L (green AHEAD / red BEHIND), countdown, progress bar, stake and duration. Settles into a brief result card.
+- **AI Trader** from the yellow AI chip: modal with trade amount, Activate/Stop, LIVE badge, stats (`N trades · W/L · $P&L`) and timestamped activity (analysis, applied indicator + reason, signal + confidence, placement, WIN/LOSS + balance, stop + indicator clear). A compact LIVE / TRADE OPEN|IDLE status bar sits above the order ticket. Server-side `AiTraderState` persists amount, indicator, account, symbol and activity; a loop picks the strongest of EMA/RSI/Momentum/MACD/Bollinger, opens one 15 s trade at a time through `openTrade`, and settles via the engine, pushing `ai-trader:update` over Socket.io.
+- Chart labels the active top indicator (e.g. `EMA`, `MOMENTUM`) and draws the open trade's entry, payout (`+$`) and loss (`-$`) lines as dashed green/red horizontals.
 - lightweight-charts with **zero attribution** (no TradingView branding in the DOM).
 - **22 indicators**, all computed client-side from the live candle series:
   - *Overlays*: EMA 20, SMA 50, SMA 200, Bollinger Bands, Ichimoku Cloud, Parabolic SAR, VWAP, SuperTrend, Donchian Channels.
   - *Sub-panes*: RSI 14, MACD (with histogram), Stochastic, CCI, Williams %R, Momentum, ROC, Ultimate Oscillator, ATR, ADX (+DI/−DI), OBV, MFI, Aroon.
 - Drawing tools: trendline, horizontal line, ray, Fibonacci retracement, clear.
-- Simulated social trade markers (can be disabled in admin settings), live price badges, symmetric `SELL 82%` / `BUY 82%` ticket, $1 stake stepping, 5 s → 5 m durations.
+- Social trade markers (can be disabled in admin settings), live price badges, symmetric `SELL 82%` / `BUY 82%` ticket, $1 stake stepping, 5 s → 5 m durations.
 - Real ⇄ Demo account switcher; demo starts at $10,000 by default (configurable for new registrations in admin settings).
 
 ### Auto-trading
@@ -112,10 +119,10 @@ tradeitx-platform/
 - **NOWPayments** — invoice creation, status polling, HMAC-SHA512 IPN.
 - Webhooks: `/api/webhooks/palpluss/stk`, `/api/webhooks/palpluss/b2c`, `/api/webhooks/nowpayments` — idempotent on `transaction.id` / `payment_id`.
 - Withdrawals are a real maker-checker flow: `PENDING_REVIEW → PROCESSING → COMPLETED / DECLINED`, user-visible, cancellable, auto-refund on decline.
-- `ENABLE_LIVE_PAYMENTS=false` disables all real money movement; without gateway keys the M-Pesa and crypto flows fall back to a clearly labelled simulator.
+- `ENABLE_LIVE_PAYMENTS=false` disables all real money movement; without gateway keys the M-Pesa and crypto flows fall back to a clearly labelled sandbox queue.
 
 ### Admin & Telegram
-- `/brabicana`: user search, credit/debit, freeze, KYC flag, deposit queue, withdrawal approvals (approve / complete / decline with codes), full instrument management (add/edit/rename/disable/delete, categories, payouts, stakes, digits, sort order, live reload from DB), platform settings (announcement banner, demo starting balance, new-instrument defaults, social marker toggle), support desk.
+- `/brabicana`: user search, credit/debit, freeze, KYC flag, deposit queue, withdrawal approvals (approve / complete / decline with codes), full instrument management (add/edit/rename/disable/delete, categories, mode, payout, stakes, digits, sort order, live feed + feed symbol, live reload from DB), platform settings (announcement banner, demo starting balance, new-instrument defaults, social marker toggle), support desk.
 - **Gateways**: PalPluss key + Live/Sandbox, deposit/withdraw rates, wallet balance + top-up, channel manager, connection test; NOWPayments key, IPN secret, coin toggles, test.
 - **Telegram**: outbound alerts with inline Approve / Decline / Mark completed / Confirm received, long-polling callbacks, and a broadcast composer with `📡 Broadcast`. Without a token the same events render in the in-app mirror feed.
 
@@ -177,7 +184,7 @@ Tests read credentials from `SEED_ADMIN_*` and `SEED_TRADER_*` in `.env`. Paymen
 
 ## Limitations
 
-- Market data is simulated (labelled in the footer); swap `server/market.ts` for a real feed.
+- Live crypto, FX and metals markets stream from Binance and Swissquote; OTC pairs, stocks, indices and WTI run on the platform's synthetic pricing engine.
 - Card/wallet acquirers are placeholders; PalPluss M-Pesa and NOWPayments are the wired rails.
 - Volume-based indicators (VWAP, OBV, MFI) use candle range as a volume proxy until a feed provides volume.
 - Single-currency ledger in USD; the FX converter is display-only.

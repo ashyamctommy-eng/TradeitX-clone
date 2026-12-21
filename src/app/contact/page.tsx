@@ -34,8 +34,8 @@ export default function ContactPage() {
       <div className="rounded-2xl border border-white/10 bg-[#0d0d0f] p-6">
         <h2 className="text-lg font-semibold text-white">Before you write in</h2>
         <ul className="mt-3 space-y-2 text-sm leading-relaxed text-white/55">
-          <li>• This is a demo environment with simulated market data and live payments disabled.</li>
-          <li>• Account balances, mock deposits and test withdrawals are managed by the support team.</li>
+          <li>• Live crypto, FX and metals prices stream directly into your dashboard.</li>
+          <li>• Account balances, deposits and withdrawals are managed from your dashboard and reviewed by the support team.</li>
           <li>• For guidance on learning the platform, read the Journal and the FAQ on the home page.</li>
         </ul>
       </div>

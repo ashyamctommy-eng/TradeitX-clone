@@ -3,8 +3,8 @@
  * Every function returns an array aligned 1:1 with the input (null during warm-up).
  *
  * Volume-dependent indicators (VWAP, OBV, MFI) use candle range (high-low) as a
- * volume proxy because the simulated feed carries price only. This is documented
- * on the chart legend; swap `volume()` for real volume when a feed provides it.
+ * volume proxy because the price feed carries price only. Swap `volume()` for
+ * real volume when a feed provides it.
  */
 
 export type Candle = { time: number; open: number; high: number; low: number; close: number };

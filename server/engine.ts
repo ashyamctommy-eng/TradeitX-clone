@@ -78,7 +78,7 @@ export type OpenTradeInput = {
   direction: 'BUY' | 'SELL';
   stake: number;
   durationSeconds: number;
-  triggeredBy?: 'MANUAL' | 'AUTO_BOT' | 'COPY_TRADE';
+  triggeredBy?: 'MANUAL' | 'AUTO_BOT' | 'COPY_TRADE' | 'AI_TRADER';
   strategy?: string;
 };
 
@@ -180,7 +180,25 @@ async function settleDueTrades() {
       id: trade.id, status: won ? 'WON' : 'LOST', pnl: Number(pnl.toFixed(2)),
       exitPrice: exit, symbol: trade.symbol, direction: trade.direction,
     });
-    emitUser(trade.userId, 'balance:update', await getBalances(trade.userId));
+    const latestBalances = await getBalances(trade.userId);
+    emitUser(trade.userId, 'balance:update', latestBalances);
+
+    if (trade.triggeredBy === 'AI_TRADER') {
+      try {
+        const { onAiTradeSettled } = await import('./aiTrader.js');
+        await onAiTradeSettled({
+          userId: trade.userId,
+          accountType: trade.accountType,
+          won,
+          pnl: Number(pnl.toFixed(2)),
+          symbol: trade.symbol,
+          direction: trade.direction,
+          balance: latestBalances[trade.accountType]?.amount ?? 0,
+        });
+      } catch (e) {
+        console.error('[ai-trader] settle hook failed:', (e as Error).message);
+      }
+    }
 
     if (trade.triggeredBy === 'AUTO_BOT') {
       pushTelemetryLog(trade.userId, won ? 'win' : 'loss',
@@ -289,6 +307,10 @@ export function signalSnapshot(symbol = 'EUR/USD') {
 }
 
 export function startEngines() {
+  market.startLiveFeeds();
+  import('./aiTrader.js')
+    .then((m) => m.startAiTraderLoop())
+    .catch((e) => console.error('[ai-trader] failed to start loop:', e.message));
   setInterval(() => settleDueTrades().catch((e) => console.error('[settle]', e.message)), 1000);
   setInterval(() => runAutoTraders().catch((e) => console.error('[auto]', e.message)), 3000);
   setInterval(() => runCopyTrades().catch((e) => console.error('[copy]', e.message)), 15_000);
@@ -301,5 +323,5 @@ export function startEngines() {
     }
   }, 2000);
 
-  console.log('[engine] settlement + auto-trade + copy + ai:telemetry loops running');
+  console.log('[engine] settlement + live feeds + ai-trader + auto-trade + copy + ai:telemetry loops running');
 }

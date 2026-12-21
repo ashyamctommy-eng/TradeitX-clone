@@ -19,7 +19,9 @@
     "test:palpluss": "tsx scripts/test-palpluss-webhook.ts",
     "db:reset": "tsx scripts/reset-demo.ts",
     "audit": "tsx scripts/audit.ts",
-    "db:migrate": "prisma migrate deploy"
+    "db:migrate": "prisma migrate deploy",
+    "test:feeds": "tsx scripts/test-live-feeds.ts",
+    "test:ai-trader": "tsx scripts/test-ai-trader.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.0.2",

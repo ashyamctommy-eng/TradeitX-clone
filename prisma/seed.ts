@@ -196,24 +196,25 @@ async function main() {
     { symbol: 'USD/CAD OTC', label: 'US Dollar / Canadian Dollar OTC', category: 'OTC', mode: 'OTC', basePrice: 1.37125, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 5, sortOrder: 11 },
     { symbol: 'EUR/JPY OTC', label: 'Euro / Japanese Yen OTC', category: 'OTC', mode: 'OTC', basePrice: 167.45, payoutRate: 0.82, minStake: 1, maxStake: 1000, isActive: true, digits: 3, sortOrder: 12 },
     // FX majors
-    { symbol: 'EUR/USD', label: 'Euro / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 1.0852, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 13 },
-    { symbol: 'GBP/USD', label: 'British Pound / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 1.2714, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 14 },
-    { symbol: 'USD/CHF', label: 'US Dollar / Swiss Franc', category: 'Forex', mode: 'LIVE', basePrice: 0.8842, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 15 },
-    { symbol: 'NZD/USD', label: 'New Zealand Dollar / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 0.6084, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 16 },
-    { symbol: 'EUR/GBP', label: 'Euro / British Pound', category: 'Forex', mode: 'LIVE', basePrice: 0.8536, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 17 },
-    { symbol: 'AUD/JPY', label: 'Australian Dollar / Japanese Yen', category: 'Forex', mode: 'LIVE', basePrice: 101.56, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 3, sortOrder: 18 },
+    { symbol: 'EUR/USD', label: 'Euro / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 1.0852, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 13, feed: 'swissquote', feedSymbol: 'EUR/USD' },
+    { symbol: 'GBP/USD', label: 'British Pound / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 1.2714, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 14, feed: 'swissquote', feedSymbol: 'GBP/USD' },
+    { symbol: 'USD/JPY', label: 'US Dollar / Japanese Yen', category: 'Forex', mode: 'LIVE', basePrice: 161.68, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 3, sortOrder: 36, feed: 'swissquote', feedSymbol: 'USD/JPY' },
+    { symbol: 'USD/CHF', label: 'US Dollar / Swiss Franc', category: 'Forex', mode: 'LIVE', basePrice: 0.8842, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 15, feed: 'swissquote', feedSymbol: 'USD/CHF' },
+    { symbol: 'NZD/USD', label: 'New Zealand Dollar / US Dollar', category: 'Forex', mode: 'LIVE', basePrice: 0.6084, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 16, feed: 'swissquote', feedSymbol: 'NZD/USD' },
+    { symbol: 'EUR/GBP', label: 'Euro / British Pound', category: 'Forex', mode: 'LIVE', basePrice: 0.8536, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 5, sortOrder: 17, feed: 'swissquote', feedSymbol: 'EUR/GBP' },
+    { symbol: 'AUD/JPY', label: 'Australian Dollar / Japanese Yen', category: 'Forex', mode: 'LIVE', basePrice: 101.56, payoutRate: 0.82, minStake: 1, maxStake: 2000, isActive: true, digits: 3, sortOrder: 18, feed: 'swissquote', feedSymbol: 'AUD/JPY' },
     { symbol: 'USD/KES', label: 'US Dollar / Kenyan Shilling', category: 'Forex', mode: 'OTC', basePrice: 129.35, payoutRate: 0.8, minStake: 1, maxStake: 500, isActive: true, digits: 3, sortOrder: 19 },
     // Crypto
-    { symbol: 'BTC/USD', label: 'Bitcoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 67420, payoutRate: 0.85, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 20 },
-    { symbol: 'ETH/USD', label: 'Ethereum / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 3284.5, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 21 },
-    { symbol: 'SOL/USD', label: 'Solana / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 142.8, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 22 },
-    { symbol: 'XRP/USD', label: 'XRP / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 0.524, payoutRate: 0.83, minStake: 1, maxStake: 2500, isActive: true, digits: 4, sortOrder: 23 },
-    { symbol: 'LTC/USD', label: 'Litecoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 84.2, payoutRate: 0.83, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 24 },
-    { symbol: 'BNB/USD', label: 'BNB / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 592.4, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 25 },
-    { symbol: 'DOGE/USD', label: 'Dogecoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 0.1482, payoutRate: 0.82, minStake: 1, maxStake: 2500, isActive: true, digits: 5, sortOrder: 26 },
+    { symbol: 'BTC/USD', label: 'Bitcoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 67420, payoutRate: 0.85, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 20, feed: 'binance', feedSymbol: 'BTCUSDT' },
+    { symbol: 'ETH/USD', label: 'Ethereum / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 3284.5, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 21, feed: 'binance', feedSymbol: 'ETHUSDT' },
+    { symbol: 'SOL/USD', label: 'Solana / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 142.8, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 22, feed: 'binance', feedSymbol: 'SOLUSDT' },
+    { symbol: 'XRP/USD', label: 'XRP / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 0.524, payoutRate: 0.83, minStake: 1, maxStake: 2500, isActive: true, digits: 4, sortOrder: 23, feed: 'binance', feedSymbol: 'XRPUSDT' },
+    { symbol: 'LTC/USD', label: 'Litecoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 84.2, payoutRate: 0.83, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 24, feed: 'binance', feedSymbol: 'LTCUSDT' },
+    { symbol: 'BNB/USD', label: 'BNB / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 592.4, payoutRate: 0.84, minStake: 1, maxStake: 2500, isActive: true, digits: 2, sortOrder: 25, feed: 'binance', feedSymbol: 'BNBUSDT' },
+    { symbol: 'DOGE/USD', label: 'Dogecoin / US Dollar', category: 'Crypto', mode: 'LIVE', basePrice: 0.1482, payoutRate: 0.82, minStake: 1, maxStake: 2500, isActive: true, digits: 5, sortOrder: 26, feed: 'binance', feedSymbol: 'DOGEUSDT' },
     // Commodities
-    { symbol: 'XAU/USD', label: 'Gold / US Dollar', category: 'Commodities', mode: 'LIVE', basePrice: 2338.7, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 27 },
-    { symbol: 'XAG/USD', label: 'Silver / US Dollar', category: 'Commodities', mode: 'LIVE', basePrice: 27.85, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 3, sortOrder: 28 },
+    { symbol: 'XAU/USD', label: 'Gold / US Dollar', category: 'Commodities', mode: 'LIVE', basePrice: 2338.7, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 27, feed: 'swissquote', feedSymbol: 'XAU/USD' },
+    { symbol: 'XAG/USD', label: 'Silver / US Dollar', category: 'Commodities', mode: 'LIVE', basePrice: 27.85, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 3, sortOrder: 28, feed: 'swissquote', feedSymbol: 'XAG/USD' },
     { symbol: 'WTI/USD', label: 'Crude Oil WTI / US Dollar', category: 'Commodities', mode: 'LIVE', basePrice: 78.42, payoutRate: 0.8, minStake: 1, maxStake: 2000, isActive: true, digits: 2, sortOrder: 29 },
     // Stocks
     { symbol: 'AAPL/USD', label: 'Apple Inc.', category: 'Stocks', mode: 'LIVE', basePrice: 214.35, payoutRate: 0.78, minStake: 1, maxStake: 1500, isActive: true, digits: 2, sortOrder: 30 },
@@ -249,7 +250,7 @@ async function main() {
     }
   }
 
-  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '2' }, create: { key: 'seed_version', value: '2' } });
+  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '3' }, create: { key: 'seed_version', value: '3' } });
 
   console.log('Seed complete');
   console.log(`  admin : ${adminEmail} (password from SEED_ADMIN_PASSWORD)`);

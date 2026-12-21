@@ -108,7 +108,7 @@ export default function AuthPage() {
           </form>
 
           <p className="mt-4 text-center text-[11px] leading-relaxed text-white/30">
-            Demo environment · real-money transfers are gated by <code>ENABLE_LIVE_PAYMENTS</code>.
+            Live market data · Crypto, FX &amp; metals · Secure account access
           </p>
         </div>
       </div>

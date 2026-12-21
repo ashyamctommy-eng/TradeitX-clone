@@ -16,6 +16,8 @@ export type AdminInstrument = {
   isActive: boolean;
   digits: number;
   sortOrder: number;
+  feed?: string;
+  feedSymbol?: string | null;
   price?: number;
   changePct?: number;
 };
@@ -30,6 +32,13 @@ export type AdminSettings = {
 };
 
 const CATEGORIES = ['OTC', 'Forex', 'Crypto', 'Commodities', 'Stocks', 'Indices'];
+const FEEDS = [
+  { id: 'sim', label: 'Sim (platform engine)' },
+  { id: 'binance', label: 'Binance (crypto)' },
+  { id: 'swissquote', label: 'Swissquote (FX & metals)' },
+] as const;
+
+type FeedKind = 'sim' | 'binance' | 'swissquote';
 
 type FormState = {
   symbol: string;
@@ -43,6 +52,8 @@ type FormState = {
   digits: string;
   sortOrder: string;
   isActive: boolean;
+  feed: FeedKind;
+  feedSymbol: string;
 };
 
 function initialForm(settings: AdminSettings, nextOrder: number): FormState {
@@ -58,6 +69,8 @@ function initialForm(settings: AdminSettings, nextOrder: number): FormState {
     digits: '5',
     sortOrder: String(nextOrder),
     isActive: true,
+    feed: 'sim',
+    feedSymbol: '',
   };
 }
 
@@ -74,6 +87,8 @@ function formFromInstrument(i: AdminInstrument): FormState {
     digits: String(i.digits),
     sortOrder: String(i.sortOrder),
     isActive: i.isActive,
+    feed: (i.feed === 'binance' || i.feed === 'swissquote' ? i.feed : 'sim'),
+    feedSymbol: i.feedSymbol ?? '',
   };
 }
 
@@ -134,6 +149,8 @@ export function InstrumentsPanel({
       digits: Number(form.digits),
       sortOrder: Number(form.sortOrder),
       isActive: form.isActive,
+      feed: form.feed,
+      feedSymbol: form.feed === 'sim' ? null : (form.feedSymbol.trim() || null),
     };
 
     if (!payload.symbol || !payload.label) { setError('Symbol and label are required.'); return; }
@@ -222,6 +239,9 @@ export function InstrumentsPanel({
                   <span className="text-sm font-semibold">{i.symbol}</span>
                   <Badge tone="primary" className="h-5 px-2 text-[9px]">{i.category}</Badge>
                   <Badge className="h-5 px-2 text-[9px]">{i.mode}</Badge>
+                  <Badge tone={i.feed && i.feed !== 'sim' ? 'primary' : 'neutral'} className="h-5 px-2 text-[9px]">
+                    {i.feed ?? 'sim'}
+                  </Badge>
                   <Badge tone={i.isActive ? 'positive' : 'negative'} className="h-5 px-2 text-[9px]">
                     {i.isActive ? 'Active' : 'Inactive'}
                   </Badge>
@@ -253,6 +273,7 @@ export function InstrumentsPanel({
               <span>Digits <b className="font-medium text-white/80">{i.digits}</b></span>
               <span>Base <b className="font-medium text-white/80">{i.basePrice}</b></span>
               <span>Sort <b className="font-medium text-white/80">{i.sortOrder}</b></span>
+              <span className="col-span-2 sm:col-span-4">Feed <b className="font-medium text-white/80">{i.feed ?? 'sim'}{i.feedSymbol ? ` · ${i.feedSymbol}` : ''}</b></span>
             </div>
           </Card>
         ))}
@@ -322,6 +343,16 @@ export function InstrumentsPanel({
                   <option value="LIVE">LIVE</option>
                 </select>
               </Field>
+              <Field label="Price feed">
+                <select
+                  data-testid="instrument-feed-select"
+                  className="input border-white/10 bg-white/[0.05] text-white"
+                  value={form.feed}
+                  onChange={(e) => setForm({ ...form, feed: e.target.value as FeedKind })}
+                >
+                  {FEEDS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                </select>
+              </Field>
               <Field label="Base price">
                 <input
                   type="number" step="any" min="0.00001"
@@ -386,6 +417,17 @@ export function InstrumentsPanel({
                 Active (streams &amp; tradable)
               </label>
             </div>
+            {form.feed !== 'sim' && (
+              <Field label="Feed symbol (optional)">
+                <input
+                  data-testid="instrument-feed-symbol"
+                  className="input border-white/10 bg-white/[0.05] text-white"
+                  placeholder={form.feed === 'binance' ? 'e.g. BTCUSDT' : 'e.g. EUR/USD'}
+                  value={form.feedSymbol}
+                  onChange={(e) => setForm({ ...form, feedSymbol: e.target.value })}
+                />
+              </Field>
+            )}
             {error && (
               <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>
             )}

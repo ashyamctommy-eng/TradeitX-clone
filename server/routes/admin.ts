@@ -7,7 +7,7 @@ import { approveWithdrawal, completeWithdrawal, declineWithdrawal } from '../ser
 import { creditDeposit, settleCryptoInvoice } from '../services/deposits.js';
 import { emitUser, emitTicket, emitAdmin, emitAll } from '../realtime.js';
 import { pushTelegramEvent } from '../telegram.js';
-import { market } from '../market.js';
+import { market, normalizeFeed, defaultFeedSymbol } from '../market.js';
 import { getAppSettings, saveAppSettings } from '../services/appSettings.js';
 import {
   getGatewaySettings, savePalPluss, saveNowPayments, maskKey, palplussEnabled,
@@ -177,6 +177,11 @@ export async function adminRoutes(app: FastifyInstance) {
   app.get('/admin/instruments', async () => instrumentList());
 
   const normalizeSymbol = (symbol: string) => symbol.trim().replace(/\s+/g, ' ').toUpperCase();
+  const callFeed = (feed: 'sim' | 'binance' | 'swissquote', raw: string | null | undefined, symbol: string) => {
+    if (feed === 'sim') return null;
+    const cleaned = raw?.trim();
+    return cleaned || defaultFeedSymbol(feed, symbol);
+  };
 
   app.post('/admin/instruments', async (req, reply) => {
     const body = z.object({
@@ -191,6 +196,8 @@ export async function adminRoutes(app: FastifyInstance) {
       digits: z.number().int().min(0).max(6).optional(),
       sortOrder: z.number().int().optional(),
       isActive: z.boolean().optional(),
+      feed: z.enum(['sim', 'binance', 'swissquote']).optional(),
+      feedSymbol: z.string().trim().max(40).nullable().optional(),
     }).parse(req.body);
 
     const symbol = normalizeSymbol(body.symbol);
@@ -204,6 +211,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
     const maxOrder = await prisma.instrument.aggregate({ _max: { sortOrder: true } });
     const digits = body.digits ?? (body.basePrice >= 100 ? 2 : body.basePrice >= 10 ? 3 : 5);
+    const feed = normalizeFeed(body.feed);
 
     const created = await prisma.instrument.create({
       data: {
@@ -218,6 +226,8 @@ export async function adminRoutes(app: FastifyInstance) {
         digits,
         sortOrder: body.sortOrder ?? (maxOrder._max.sortOrder ?? 0) + 1,
         isActive: body.isActive ?? true,
+        feed,
+        feedSymbol: callFeed(feed, body.feedSymbol, symbol),
       },
     });
     await market.reload();
@@ -239,6 +249,8 @@ export async function adminRoutes(app: FastifyInstance) {
       digits: z.number().int().min(0).max(6).optional(),
       sortOrder: z.number().int().optional(),
       isActive: z.boolean().optional(),
+      feed: z.enum(['sim', 'binance', 'swissquote']).optional(),
+      feedSymbol: z.string().trim().max(40).nullable().optional(),
     }).parse(req.body);
 
     const existing = await prisma.instrument.findUnique({ where: { symbol } });
@@ -266,6 +278,21 @@ export async function adminRoutes(app: FastifyInstance) {
     if (body.digits !== undefined) data.digits = body.digits;
     if (body.sortOrder !== undefined) data.sortOrder = body.sortOrder;
     if (body.isActive !== undefined) data.isActive = body.isActive;
+
+    const currentFeed = normalizeFeed(existing.feed);
+    if (body.feed !== undefined || body.feedSymbol !== undefined || nextSymbol !== symbol) {
+      const nextFeed = normalizeFeed(body.feed ?? currentFeed);
+      data.feed = nextFeed;
+      if (body.feedSymbol !== undefined) {
+        data.feedSymbol = callFeed(nextFeed, body.feedSymbol, nextSymbol);
+      } else if (nextFeed === 'sim') {
+        data.feedSymbol = null;
+      } else if (currentFeed !== nextFeed) {
+        data.feedSymbol = defaultFeedSymbol(nextFeed, nextSymbol);
+      } else if (nextSymbol !== symbol && (!existing.feedSymbol || existing.feedSymbol === defaultFeedSymbol(currentFeed, symbol))) {
+        data.feedSymbol = defaultFeedSymbol(nextFeed, nextSymbol);
+      }
+    }
 
     const updated = await prisma.instrument.update({ where: { symbol }, data });
     await market.reload();

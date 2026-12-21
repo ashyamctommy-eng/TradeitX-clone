@@ -3,7 +3,34 @@ import jwt from 'jsonwebtoken';
 import { prisma } from './db.js';
 
 export const COOKIE = 'tx_session';
-const SECRET = process.env.JWT_SECRET || 'dev-jwt-secret-change-in-production';
+const DEV_SECRET = 'dev-jwt-secret-change-in-production';
+const PLACEHOLDER_SECRETS = new Set([DEV_SECRET, 'replace-with-openssl-rand-hex-32', 'change-me-in-production']);
+const SECRET = process.env.JWT_SECRET?.trim() || (process.env.NODE_ENV === 'production' ? '' : DEV_SECRET);
+
+if (!SECRET || (process.env.NODE_ENV === 'production' && PLACEHOLDER_SECRETS.has(SECRET))) {
+  throw new Error('JWT_SECRET must be set to a strong random value in production.');
+}
+if (process.env.NODE_ENV === 'production' && SECRET.length < 32) {
+  throw new Error('JWT_SECRET must be at least 32 characters in production.');
+}
+
+export function sessionCookieOptions() {
+  const secure = process.env.COOKIE_SECURE !== undefined
+    ? process.env.COOKIE_SECURE === 'true'
+    : (process.env.PUBLIC_URL || '').startsWith('https://');
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure,
+    path: '/',
+    maxAge: 60 * 60 * 24 * 7,
+  };
+}
+
+export function clearSessionCookieOptions() {
+  const { maxAge: _maxAge, ...options } = sessionCookieOptions();
+  return options;
+}
 
 export type AuthUser = {
   id: string;

@@ -1,26 +1,22 @@
 # TradeitX Platform
 
-A full-stack trading terminal, bot suite and back-office — **Next.js 15 · Fastify · Prisma · Socket.io · PostgreSQL/SQLite**.
+A full-stack trading terminal, bot suite and back-office — **Next.js 15 · Fastify · Prisma · Socket.io · PostgreSQL**.
 
 Built as a transparent rebuild of the TradeitX/Netapal product: real maker-checker withdrawals, no rigged odds, and no invented
 blockchain confirmations. The reference recon lives in `../recon/REPORT-AUTHENTICATED.md`.
 
 ---
 
-## Access credentials
+## Access and seeded accounts
 
-| Role | Portal | Email | Password | Starting balance |
-|---|---|---|---|---|
-| **Trader** (`Blvd`) | `/dashboard` | `wildpharmtech9@gmail.com` | `TraderDemo123!` | **$10,000.00 DEMO** · **$0.00 REAL** |
-| **Admin** (`Brabicana`) | `/brabicana` | `admin@tradeitx.com` | `BrabicanaAdmin123!` | — |
+No admin or trader passwords are published in this repository. The seed script creates accounts from environment variables:
 
-The trader account is seeded with the historical failed **$16.00** M-Pesa row (`ws_CO_25102026153901329717702563`) for
-fidelity with the reference platform. `/admin` returns a hard 404 for everyone; the management portal lives at
-`/brabicana`.
+- **Admin (`Brabicana`)** at `/brabicana`: requires `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (12+ characters).
+- **Demo trader** at `/auth`: optional, created only when `SEED_TRADER_PASSWORD` is set. It starts with a **$10,000 DEMO** balance and the historical failed $16.00 M-Pesa row.
 
-> Rotate these before exposing the app publicly. They are development seeds, not production secrets.
+Copy `.env.example` to `.env`, set the seed variables, then run `npm run db:seed` locally. On Heroku the release phase runs the same seed from config vars. If `SEED_TRADER_PASSWORD` is omitted in production, an existing demo trader is locked to a random password. Treat any credentials from older commits as revoked.
 
----
+`/admin` returns a hard 404 for everyone; the management portal lives at `/brabicana`.
 
 ## Tech stack
 
@@ -30,9 +26,9 @@ fidelity with the reference platform. `/admin` returns a hard 404 for everyone; 
 | Charting | lightweight-charts 4.2.3 — area/candlestick, 22 indicators, drawing tools |
 | API | Fastify 5, JWT httpOnly cookie auth, Zod validation |
 | Realtime | Socket.io 4 — prices, trades, support chat, admin events, `ai:telemetry` |
-| Data | Prisma 6 → SQLite (dev) / PostgreSQL (production) |
+| Data | Prisma 6 + PostgreSQL (committed migrations) |
 | Payments | PalPluss (M-Pesa STK + B2C) · NOWPayments (crypto, HMAC-SHA512 IPN) |
-| Ops | PM2, Nginx, Let's Encrypt — see [DEPLOYMENT.md](DEPLOYMENT.md) |
+| Ops | Heroku single-port gateway ([HEROKU.md](HEROKU.md)); PM2 + Nginx on Oracle ([DEPLOYMENT.md](DEPLOYMENT.md)) |
 
 ---
 
@@ -45,9 +41,12 @@ tradeitx-platform/
 │   │                        AiStrategy, AutoTradeConfig, CopyTrader,
 │   │                        UserCopySubscription, CryptoDepositInvoice,
 │   │                        SupportTicket/Message, TelegramEvent, AppSetting
-│   └── seed.ts              trader + admin + 4 strategies + 5 copy traders + 6 instruments
+│   ├── migrations/          committed PostgreSQL migrations (`prisma migrate deploy`)
+│   └── seed.ts              env-driven admin + optional demo trader + strategies/copy traders/instruments
 ├── server/
-│   ├── index.ts             Fastify bootstrap, raw-body webhooks, CORS, cookies
+│   ├── gateway.ts           Heroku/production gateway: Fastify on $PORT + Next.js loopback upstream
+│   ├── app.ts               Fastify routes/plugins (API, Socket.io, optional page proxy)
+│   ├── index.ts             standalone Fastify API for local dev / PM2
 │   ├── auth.ts              JWT cookie, requireUser / requireAdmin
 │   ├── market.ts            price simulator, candle aggregation, history
 │   ├── engine.ts            settlement, auto-trade, copy-trade, ai:telemetry
@@ -63,7 +62,8 @@ tradeitx-platform/
 │   ├── lib/indicators.ts    22 technical indicators (pure functions)
 │   └── services/            PalPluss + NOWPayments clients
 ├── scripts/                 smoke, audit, webhook tests, demo reset
-└── ecosystem.config.js      PM2 process definition
+├── Procfile                 Heroku release + web commands
+└── ecosystem.config.js      PM2 process definition for the Oracle VM
 ```
 
 ---
@@ -121,57 +121,57 @@ tradeitx-platform/
 
 ## Local development
 
+Requires Node.js 22 (Heroku pins `22.x`) and a PostgreSQL database (local or Neon). SQLite is no longer supported.
+
 ```bash
+cp .env.example .env   # set DATABASE_URL, JWT_SECRET, PUBLIC_URL and SEED_* values
 npm install
-npm run setup        # prisma db push + seed
-npm run dev          # API :4000 + web :3000
+npm run setup          # prisma migrate deploy + seed
+npm run dev            # API :4000 + web :3000
 ```
 
-Production build locally:
+Production-style run locally (single public port, Next proxied internally):
 
 ```bash
 npm run build
-npm start
+NODE_ENV=production PORT=3000 PUBLIC_URL=http://localhost:3000 npm start
 ```
 
----
+The gateway requires `DATABASE_URL`, `JWT_SECRET`, and `PUBLIC_URL` in production mode. Use an `http://` `PUBLIC_URL` only for local HTTP testing; on Heroku it must be `https://`.
 
 ## Testing
 
 ```bash
-npm run audit          # full diagnostic (static + DB + API + headless UI) → AUDIT.md
-npm run smoke          # 25 API assertions
+npm run smoke          # 25 API assertions (needs seeded trader + admin)
 npm run test:palpluss  # 14 PalPluss webhook / key assertions
-node scripts/test-webhook.mjs   # NOWPayments HMAC IPN
+npm run test:webhook   # NOWPayments HMAC IPN
+npm run audit          # full diagnostic (static + DB + API + headless UI) -> AUDIT.md
 npm run db:reset       # restore seeded demo ledger
 ```
 
-The audit covers charting, indicators, telemetry, payments, admin guards and the Telegram feed. Latest run:
-**41 PASS · 1 PARTIAL · 0 GAP** (the partial was the indicator suite, now implemented — re-run `npm run audit` for the current number).
-
----
+Tests read credentials from `SEED_ADMIN_*` and `SEED_TRADER_*` in `.env`. Payment-flow tests exercise real deposit/withdrawal routes, so set `ENABLE_LIVE_PAYMENTS=true` in your local test environment only; keep it `false` on Heroku until licensing and KYC are live.
 
 ## Configuration
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | SQLite file (dev) or PostgreSQL URL (prod) |
-| `JWT_SECRET` | Session signing key — generate with `openssl rand -hex 32` |
-| `API_PORT` / `API_URL` | Fastify port / origin used by Next rewrites |
-| `PUBLIC_URL` | Public HTTPS base used in payment callbacks |
-| `ENABLE_LIVE_PAYMENTS` | Master switch for real deposits/withdrawals |
-| `PALPLUSS_API_KEY` / `PALPLUSS_ENV` | M-Pesa gateway (or configure in `/brabicana → Gateways`) |
+| `DATABASE_URL` | PostgreSQL connection string (use the direct/unpooled Neon URL for migrations) |
+| `JWT_SECRET` | Session signing key, 32+ chars in production (`openssl rand -hex 32`) |
+| `PUBLIC_URL` | Public HTTPS origin used for payment callbacks and secure cookies |
+| `ENABLE_LIVE_PAYMENTS` | Master switch for real deposits/withdrawals; default `false` |
+| `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` | Admin account created/updated by `db:seed` (password 12+ chars) |
+| `SEED_TRADER_EMAIL` / `SEED_TRADER_PASSWORD` | Optional demo trader; omit password to skip in production |
+| `PORT` | Public port injected by Heroku; the gateway listens on `0.0.0.0:$PORT` (defaults to 3000 locally) |
+| `API_PORT` / `API_URL` | Local dev only: standalone Fastify port / Next rewrite target |
+| `NEXT_PUBLIC_SOCKET_URL` | Optional Socket.io override; defaults to same-origin in production |
+| `PALPLUSS_API_KEY` / `PALPLUSS_ENV` | M-Pesa gateway (or configure in `/brabicana -> Gateways`) |
 | `NOWPAYMENTS_API_KEY` / `NOWPAYMENTS_IPN_SECRET` | Crypto gateway |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ADMIN_CHAT_ID` | Admin bot |
 
----
-
 ## Production
 
-See **[DEPLOYMENT.md](DEPLOYMENT.md)** for Ubuntu 24.04 provisioning, PostgreSQL, Redis, PM2, Nginx, SSL, backups and
-the go-live checklist.
-
----
+- **Heroku (temporary production host):** see **[HEROKU.md](HEROKU.md)** for the Eco dyno, single-port gateway, Neon/Postgres, release migrations + seed, cPanel CNAME/custom domain, and `/api/health` keep-awake ping.
+- **Oracle VM (later):** see **[DEPLOYMENT.md](DEPLOYMENT.md)** for Ubuntu, PostgreSQL, PM2, Nginx, SSL, backups, and the go-live checklist.
 
 ## Limitations
 

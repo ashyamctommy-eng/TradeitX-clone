@@ -97,12 +97,6 @@ export default function AuthPage() {
             Demo environment · real-money transfers are gated by <code>ENABLE_LIVE_PAYMENTS</code>.
           </p>
         </div>
-
-        <div className="mt-4 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[11px] text-white/45">
-          <p className="mb-1 font-semibold text-white/60">Seeded logins</p>
-          <p>Trader — wildpharmtech9@gmail.com / TraderDemo123!</p>
-          <p>Admin — admin@tradeitx.com / BrabicanaAdmin123!</p>
-        </div>
       </div>
     </div>
   );

@@ -7,8 +7,13 @@
  */
 import crypto from 'crypto';
 
+try { process.loadEnvFile?.(); } catch { /* no .env present */ }
+
 const BASE = process.argv[2] || process.env.API_BASE || 'http://localhost:4000';
 const SECRET = process.env.NOWPAYMENTS_IPN_SECRET || 'sandbox-ipn-secret';
+const TRADER_EMAIL = process.env.SEED_TRADER_EMAIL || 'wildpharmtech9@gmail.com';
+const TRADER_PASSWORD = process.env.SEED_TRADER_PASSWORD || '';
+if (!TRADER_PASSWORD) throw new Error('Set SEED_TRADER_PASSWORD (matching the seeded database) before running this test.');
 
 let cookie = '';
 async function call(path, init = {}) {
@@ -35,7 +40,7 @@ const sortObject = (obj) => {
 
 const login = await call('/auth/login', {
   method: 'POST',
-  body: JSON.stringify({ email: 'wildpharmtech9@gmail.com', password: 'TraderDemo123!' }),
+  body: JSON.stringify({ email: TRADER_EMAIL, password: TRADER_PASSWORD }),
 });
 if (login.status !== 200) throw new Error('login failed');
 

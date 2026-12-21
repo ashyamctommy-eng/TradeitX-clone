@@ -1,3 +1,4 @@
+import '../server/env.js';
 /**
  * Restore the seeded demo state after test runs.
  * Keeps the historical failed $16 M-Pesa row and the closed example ticket.

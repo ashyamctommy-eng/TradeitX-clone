@@ -1,10 +1,10 @@
-// TradeitX platform schema — SQLite (dev) / PostgreSQL (prod-compatible)
+// TradeitX platform schema — PostgreSQL
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 

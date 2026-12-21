@@ -1,9 +1,14 @@
+import '../server/env.js';
 /**
  * End-to-end API smoke test.
  * Exercises auth, trading, settlement, deposits, crypto invoices, the
  * withdrawal maker-checker flow, support tickets and the admin surface.
  */
 const BASE = process.env.API_BASE || 'http://localhost:4000';
+const TRADER_EMAIL = process.env.SEED_TRADER_EMAIL || 'wildpharmtech9@gmail.com';
+const TRADER_PASSWORD = process.env.SEED_TRADER_PASSWORD || '';
+const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@tradeitx.com';
+const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || '';
 
 type Jar = { cookie: string };
 
@@ -34,18 +39,21 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   console.log('\nTradeitX API smoke test\n');
+  if (!TRADER_PASSWORD || !ADMIN_PASSWORD) {
+    throw new Error('Set SEED_TRADER_PASSWORD and SEED_ADMIN_PASSWORD (matching the seeded database) before running smoke tests.');
+  }
 
   const trader: Jar = { cookie: '' };
   const admin: Jar = { cookie: '' };
 
   /* auth */
   const login = await call<{ userType: string }>(trader, '/auth/login', {
-    method: 'POST', body: JSON.stringify({ email: 'wildpharmtech9@gmail.com', password: 'TraderDemo123!' }),
+    method: 'POST', body: JSON.stringify({ email: TRADER_EMAIL, password: TRADER_PASSWORD }),
   });
   check('trader login', login.userType === 'standard');
 
   const me = await call<{ balances: Record<string, { amount: number }>; username: string }>(trader, '/me');
-  check('profile seeded as Blvd', me.username === 'Blvd');
+  check('profile seeded with expected username', me.username === (process.env.SEED_TRADER_USERNAME || 'Blvd'));
   check('demo balance seeded', me.balances.demo.amount > 9000, JSON.stringify(me.balances));
 
   const txs = await call<{ rows: { providerRef: string | null; status: string }[] }>(trader, '/transactions');
@@ -72,7 +80,7 @@ async function main() {
   check('M-Pesa STK request created', dep.ref.startsWith('ws_CO_'));
 
   const al = await call<{ userType: string }>(admin, '/auth/login', {
-    method: 'POST', body: JSON.stringify({ email: 'admin@tradeitx.com', password: 'BrabicanaAdmin123!' }),
+    method: 'POST', body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
   });
   check('admin login', al.userType === 'admin');
 

@@ -51,7 +51,6 @@ export default function AdminLogin() {
             {error && <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>}
             <Button type="submit" className="w-full" disabled={busy}>{busy ? 'Signing in…' : 'Log In'}</Button>
           </div>
-          <p className="mt-5 text-[11px] text-white/25">admin@tradeitx.com / BrabicanaAdmin123!</p>
         </form>
       </div>
     </div>

@@ -34,13 +34,14 @@ export async function adminRoutes(app: FastifyInstance) {
       users, tickets, trades,
       depositsTotal: n(deposits._sum.amount), withdrawalsTotal: n(withdrawals._sum.amount),
       pendingDeposits: pendingDeps, pendingWithdrawals: pendingWds,
+      livePaymentsEnabled: process.env.ENABLE_LIVE_PAYMENTS === 'true',
     };
   });
 
   app.get('/admin/users', async (req) => {
     const q = (req.query as { q?: string }).q?.trim();
     const users = await prisma.profile.findMany({
-      where: q ? { OR: [{ email: { contains: q } }, { username: { contains: q } }] } : {},
+      where: q ? { OR: [{ email: { contains: q, mode: 'insensitive' } }, { username: { contains: q, mode: 'insensitive' } }] } : {},
       orderBy: { createdAt: 'desc' }, take: 50,
       include: { balances: true },
     });

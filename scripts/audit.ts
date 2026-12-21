@@ -1,3 +1,4 @@
+import '../server/env.js';
 /**
  * End-to-end diagnostic audit.
  * Static wiring + database seeding + live API + headless browser assertions.
@@ -16,6 +17,10 @@ import { chromium, type Browser } from 'playwright';
 const ROOT = process.cwd();
 const API = process.env.API_BASE || 'http://localhost:4000';
 const WEB = process.env.WEB_BASE || 'http://localhost:3000';
+const TRADER_EMAIL = process.env.SEED_TRADER_EMAIL || 'wildpharmtech9@gmail.com';
+const TRADER_PASSWORD = process.env.SEED_TRADER_PASSWORD || '';
+const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@tradeitx.com';
+const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || '';
 
 const prisma = new PrismaClient();
 
@@ -54,15 +59,18 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   console.log('TradeitX diagnostic audit\n');
+  if (!TRADER_PASSWORD || !ADMIN_PASSWORD) {
+    throw new Error('Set SEED_TRADER_PASSWORD and SEED_ADMIN_PASSWORD (matching the seeded database) before running the audit.');
+  }
 
   const trader: Jar = { cookie: '' };
   const admin: Jar = { cookie: '' };
 
   const tl = await call<{ userType: string }>(trader, '/auth/login', {
-    method: 'POST', body: JSON.stringify({ email: 'wildpharmtech9@gmail.com', password: 'TraderDemo123!' }),
+    method: 'POST', body: JSON.stringify({ email: TRADER_EMAIL, password: TRADER_PASSWORD }),
   });
   const al = await call<{ userType: string }>(admin, '/auth/login', {
-    method: 'POST', body: JSON.stringify({ email: 'admin@tradeitx.com', password: 'BrabicanaAdmin123!' }),
+    method: 'POST', body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
   });
   if (tl.status !== 200 || al.status !== 200) {
     throw new Error(`API login failed (trader ${tl.status}, admin ${al.status}). Is the API running on ${API}?`);
@@ -241,7 +249,7 @@ async function main() {
   });
 
   await run('3 · PalPluss', 'webhook idempotency + KES→USD credit', async () => {
-    const profile = await prisma.profile.findUniqueOrThrow({ where: { email: 'wildpharmtech9@gmail.com' } });
+    const profile = await prisma.profile.findUniqueOrThrow({ where: { email: TRADER_EMAIL } });
     const id = `audit-stk-${Date.now()}`;
     const before = Number((await prisma.balance.findUniqueOrThrow({
       where: { userId_accountType: { userId: profile.id, accountType: 'real' } },
@@ -407,7 +415,7 @@ async function main() {
       await p.goto(`${WEB}/brabicana`, { waitUntil: 'domcontentloaded' });
       await p.waitForTimeout(2200);
       if (p.url().includes('/brabicana/login')) {
-        await login('admin@tradeitx.com', 'BrabicanaAdmin123!');
+        await login(ADMIN_EMAIL, ADMIN_PASSWORD);
         await p.goto(`${WEB}/brabicana`, { waitUntil: 'domcontentloaded' });
         await p.waitForTimeout(2200);
       }
@@ -424,7 +432,7 @@ async function main() {
       await p.waitForTimeout(2200);
     };
 
-    await login('wildpharmtech9@gmail.com', 'TraderDemo123!');
+    await login(TRADER_EMAIL, TRADER_PASSWORD);
 
     await run('5 · Browser', 'chart renders without branding', async () => {
       const canvases = await p.locator('canvas').count();
@@ -554,7 +562,7 @@ async function main() {
 
     /* admin portal */
     await ctx.clearCookies();
-    await login('admin@tradeitx.com', 'BrabicanaAdmin123!');
+    await login(ADMIN_EMAIL, ADMIN_PASSWORD);
     await p.goto(`${WEB}/brabicana`, { waitUntil: 'domcontentloaded' });
     await p.waitForTimeout(2000);
 

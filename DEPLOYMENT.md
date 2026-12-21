@@ -1,7 +1,8 @@
 # Deployment guide — Ubuntu 24.04 LTS
 
-Production deployment for **TradeitX Platform** (Next.js 15 + Fastify + Socket.io + PostgreSQL) behind Nginx with
-Let's Encrypt SSL, managed by PM2.
+Production deployment for **TradeitX Platform** (Next.js 15 + Fastify + Socket.io + PostgreSQL) on an Ubuntu VM
+behind Nginx with Let's Encrypt SSL, managed by PM2. For the temporary Heroku Eco single-port host, use
+[HEROKU.md](HEROKU.md) instead.
 
 Assumed hostname: `tradeitx.example.com` — replace everywhere.
 
@@ -119,10 +120,13 @@ cd tradeitx
 npm ci
 ```
 
-### 5.1 Switch Prisma to PostgreSQL
+### 5.1 Prisma migrations
+
+The schema is PostgreSQL and the initial migration is committed in `prisma/migrations/`. No provider change is needed.
 
 ```bash
-sed -i 's/provider = "sqlite"/provider = "postgresql"/' prisma/schema.prisma
+npx prisma generate
+npx prisma migrate deploy
 ```
 
 ### 5.2 Environment
@@ -135,10 +139,20 @@ nano .env
 ```ini
 DATABASE_URL="postgresql://tradeitx:CHANGE_ME_STRONG@127.0.0.1:5432/tradeitx?schema=public"
 JWT_SECRET="<openssl rand -hex 32>"
-API_PORT=4000
-API_URL="http://127.0.0.1:4000"
 PUBLIC_URL="https://tradeitx.example.com"
 ENABLE_LIVE_PAYMENTS=false        # flip to true only when licensed + KYC live
+
+# Seed credentials (required by db:seed; replace the old published demo logins)
+SEED_ADMIN_EMAIL="admin@example.com"
+SEED_ADMIN_USERNAME="Brabicana"
+SEED_ADMIN_PASSWORD="<strong-admin-password>"
+SEED_TRADER_EMAIL="trader@example.com"
+SEED_TRADER_PASSWORD="<strong-trader-password>"   # omit to skip the demo trader
+
+# Local dev/PM2 split-process ports
+API_PORT=4000
+API_URL="http://127.0.0.1:4000"
+
 PALPLUSS_API_KEY=""
 PALPLUSS_ENV="live"
 NOWPAYMENTS_API_KEY=""
@@ -154,13 +168,13 @@ NODE_ENV=production
 
 ```bash
 npx prisma generate
-npx prisma db push          # first deploy; use `prisma migrate deploy` once you keep migrations in git
-npm run db:seed
+npx prisma migrate deploy
+npm run db:seed             # admin from SEED_ADMIN_*; optional demo trader from SEED_TRADER_*
 npm run build
 ```
 
-> For repeatable production migrations, run `npx prisma migrate dev --name init` locally, commit `prisma/migrations/`,
-> and use `npx prisma migrate deploy` on the server instead of `db push`.
+> Create future schema changes with `npx prisma migrate dev --name <change>` locally, commit `prisma/migrations/`,
+> and deploy with `npx prisma migrate deploy`.
 
 ---
 
@@ -311,7 +325,7 @@ Restore: `pg_restore -h 127.0.0.1 -U tradeitx -d tradeitx --clean --if-exists fi
 
 ```bash
 # deploy a new commit
-cd /var/www/tradeitx && git pull && npm ci && npx prisma migrate deploy && npm run build && pm2 reload all
+cd /var/www/tradeitx && git pull && npm ci && npx prisma migrate deploy && npm run db:seed && npm run build && pm2 reload all
 
 # logs
 pm2 logs --lines 100
@@ -330,7 +344,7 @@ Monitoring: `pm2 monit`, `htop`, `df -h`. Add uptime checks against `/api/health
 
 ## 12. Go-live checklist
 
-- [ ] `JWT_SECRET` rotated, `.env` chmod 600, seeds changed (**do not** ship default passwords)
+- [ ] `JWT_SECRET` rotated, `.env` chmod 600, `SEED_ADMIN_PASSWORD` / `SEED_TRADER_PASSWORD` set to new strong values (no default passwords from git history)
 - [ ] `ENABLE_LIVE_PAYMENTS=false` until licensing, KYC and a PSP contract are in place
 - [ ] PalPluss key saved in `/brabicana → Gateways`, connection test green, service wallet funded
 - [ ] At least one payment channel created and set as default (`NO_DEFAULT_CHANNEL` otherwise)

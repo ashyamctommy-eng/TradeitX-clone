@@ -14,6 +14,18 @@ import { createWithdrawal, cancelWithdrawal, WITHDRAWAL_METHODS } from '../servi
 const livePayments = () => process.env.ENABLE_LIVE_PAYMENTS === 'true';
 
 export async function paymentRoutes(app: FastifyInstance) {
+  // Scoped raw-body capture for NOWPayments HMAC verification. Keeping this in
+  // the payment plugin (rather than root) leaves the root JSON parser free for
+  // the page proxy's payload pass-through.
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+    (req as { rawBody?: string }).rawBody = body as string;
+    try {
+      done(null, body ? JSON.parse(body as string) : {});
+    } catch (err) {
+      done(err as Error);
+    }
+  });
+
   app.get('/payment-methods', async () => ({
     livePaymentsEnabled: livePayments(),
     deposits: [

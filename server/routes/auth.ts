@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '../db.js';
-import { COOKIE, signToken, requireUser } from '../auth.js';
+import { COOKIE, signToken, requireUser, sessionCookieOptions, clearSessionCookieOptions } from '../auth.js';
 import { ensureBalances, getBalances } from '../money.js';
 import { market } from '../market.js';
 
@@ -35,9 +35,7 @@ export async function authRoutes(app: FastifyInstance) {
     await ensureBalances(profile.id);
     await prisma.autoTradeConfig.create({ data: { userId: profile.id } });
 
-    reply.setCookie(COOKIE, signToken(profile.id), {
-      httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7,
-    });
+    reply.setCookie(COOKIE, signToken(profile.id), sessionCookieOptions());
     return { id: profile.id, email: profile.email, username: profile.username, userType: profile.userType };
   });
 
@@ -49,14 +47,12 @@ export async function authRoutes(app: FastifyInstance) {
     if (!ok) return reply.code(401).send({ error: 'INVALID_CREDENTIALS' });
     if (profile.frozen) return reply.code(403).send({ error: 'ACCOUNT_FROZEN' });
 
-    reply.setCookie(COOKIE, signToken(profile.id), {
-      httpOnly: true, sameSite: 'lax', path: '/', maxAge: 60 * 60 * 24 * 7,
-    });
+    reply.setCookie(COOKIE, signToken(profile.id), sessionCookieOptions());
     return { id: profile.id, email: profile.email, username: profile.username, userType: profile.userType };
   });
 
   app.post('/auth/logout', async (_req, reply) => {
-    reply.clearCookie(COOKIE, { path: '/' });
+    reply.clearCookie(COOKIE, clearSessionCookieOptions());
     return { ok: true };
   });
 

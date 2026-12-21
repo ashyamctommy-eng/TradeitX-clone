@@ -1,3 +1,4 @@
+import '../server/env.js';
 /**
  * PalPluss webhook + key-handling test.
  *
@@ -10,6 +11,10 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 const BASE = process.env.API_BASE || 'http://localhost:4000';
+const TRADER_EMAIL = process.env.SEED_TRADER_EMAIL || 'wildpharmtech9@gmail.com';
+const TRADER_PASSWORD = process.env.SEED_TRADER_PASSWORD || '';
+const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL || 'admin@tradeitx.com';
+const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || '';
 
 type Jar = { cookie: string };
 async function call<T>(jar: Jar, path: string, init: RequestInit = {}): Promise<{ status: number; data: T }> {
@@ -32,11 +37,14 @@ const check = (name: string, ok: boolean, extra = '') => {
 
 async function main() {
   console.log('\nPalPluss webhook test\n');
+  if (!TRADER_PASSWORD || !ADMIN_PASSWORD) {
+    throw new Error('Set SEED_TRADER_PASSWORD and SEED_ADMIN_PASSWORD (matching the seeded database) before running this test.');
+  }
   const admin: Jar = { cookie: '' };
   const trader: Jar = { cookie: '' };
 
-  await call(admin, '/auth/login', { method: 'POST', body: JSON.stringify({ email: 'admin@tradeitx.com', password: 'BrabicanaAdmin123!' }) });
-  await call(trader, '/auth/login', { method: 'POST', body: JSON.stringify({ email: 'wildpharmtech9@gmail.com', password: 'TraderDemo123!' }) });
+  await call(admin, '/auth/login', { method: 'POST', body: JSON.stringify({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }) });
+  await call(trader, '/auth/login', { method: 'POST', body: JSON.stringify({ email: TRADER_EMAIL, password: TRADER_PASSWORD }) });
 
   /* --- 1. key prefix handling --- */
   const saved = await call<{ configured: boolean; keyPreview: string }>(admin, '/admin/gateways/palpluss', {
@@ -48,7 +56,7 @@ async function main() {
   /* back to simulated mode so no outbound calls are attempted */
   await call(admin, '/admin/gateways/palpluss', { method: 'PUT', body: JSON.stringify({ apiKey: '' }) });
 
-  const profile = await prisma.profile.findUniqueOrThrow({ where: { email: 'wildpharmtech9@gmail.com' } });
+  const profile = await prisma.profile.findUniqueOrThrow({ where: { email: TRADER_EMAIL } });
   const before = Number((await prisma.balance.findUniqueOrThrow({
     where: { userId_accountType: { userId: profile.id, accountType: 'real' } },
   })).amount);

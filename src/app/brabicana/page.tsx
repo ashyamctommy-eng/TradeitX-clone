@@ -14,7 +14,7 @@ import { GatewaysPanel } from '@/components/admin-gateways';
 
 type Section = 'overview' | 'users' | 'deposits' | 'withdrawals' | 'gateways' | 'instruments' | 'support' | 'telegram';
 
-type Overview = { users: number; depositsTotal: number; withdrawalsTotal: number; pendingDeposits: number; pendingWithdrawals: number; tickets: number; trades: number };
+type Overview = { users: number; depositsTotal: number; withdrawalsTotal: number; pendingDeposits: number; pendingWithdrawals: number; tickets: number; trades: number; livePaymentsEnabled: boolean };
 type User = { id: string; email: string; username: string; userType: string; frozen: boolean; kycRequired: boolean; country: string; preferredAccountType: string; balances: Record<string, { amount: number; locked: number }>; createdAt: string };
 type Tx = { id: string; user: string; email: string; type: string; amount: number; provider: string; ref: string | null; status: string; stage: string | null; reason: string | null; destination: string | null; createdAt: string; details: string };
 type Ticket = { id: string; subject: string; status: string; user: string; email: string; updatedAt: string; lastMessage: string };
@@ -169,7 +169,7 @@ export default function AdminPage() {
                 ['Users', String(ov.users)], ['Trades', String(ov.trades)],
                 ['Deposits (settled)', usd(ov.depositsTotal)], ['Withdrawals (paid)', usd(ov.withdrawalsTotal)],
                 ['Pending deposits', String(ov.pendingDeposits)], ['Pending withdrawals', String(ov.pendingWithdrawals)],
-                ['Open tickets', String(ov.tickets)], ['Live payments', process.env.NEXT_PUBLIC_LIVE_PAYMENTS ?? 'on'],
+                ['Open tickets', String(ov.tickets)], ['Live payments', ov.livePaymentsEnabled ? 'enabled' : 'disabled'],
               ].map(([k, v]) => (
                 <Card key={k} className="border-white/10 bg-white/[0.04] p-4">
                   <p className="text-[10px] uppercase tracking-[0.12em] text-white/40">{k}</p>

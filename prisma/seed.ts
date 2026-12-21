@@ -1,19 +1,47 @@
+import '../server/env.js';
+import crypto from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
 
+const env = (name: string) => process.env[name]?.trim() ?? '';
+
+/**
+ * Retire accounts that used the old published development credentials when
+ * the configured seed email points somewhere else. On a fresh database this
+ * is a no-op.
+ */
+async function lockLegacyAccount(email: string, demoteAdmin: boolean) {
+  const existing = await prisma.profile.findUnique({ where: { email } });
+  if (!existing) return;
+  const lockedPass = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+  await prisma.profile.update({
+    where: { id: existing.id },
+    data: { passwordHash: lockedPass, ...(demoteAdmin ? { userType: 'standard' } : {}) },
+  });
+  console.log(`[seed] retired legacy account ${email}`);
+}
+
 async function main() {
-  const adminPass = await bcrypt.hash('BrabicanaAdmin123!', 10);
-  const traderPass = await bcrypt.hash('TraderDemo123!', 10);
+  const adminEmail = (env('SEED_ADMIN_EMAIL') || 'admin@tradeitx.com').toLowerCase();
+  const adminUsername = env('SEED_ADMIN_USERNAME') || 'Brabicana';
+  const adminPassword = env('SEED_ADMIN_PASSWORD');
+  if (!adminPassword) {
+    throw new Error('SEED_ADMIN_PASSWORD is required (set it in .env locally or Heroku config vars).');
+  }
+  if (adminPassword.length < 12 || adminPassword.includes('replace-with')) {
+    throw new Error('SEED_ADMIN_PASSWORD must be a real password of at least 12 characters (replace the example placeholder).');
+  }
+  const adminPass = await bcrypt.hash(adminPassword, 10);
 
   const admin = await prisma.profile.upsert({
-    where: { email: 'admin@tradeitx.com' },
-    update: { userType: 'admin', passwordHash: adminPass },
+    where: { email: adminEmail },
+    update: { userType: 'admin', username: adminUsername, passwordHash: adminPass },
     create: {
-      email: 'admin@tradeitx.com',
+      email: adminEmail,
       passwordHash: adminPass,
-      username: 'Brabicana',
+      username: adminUsername,
       userType: 'admin',
       country: 'KE',
       countryCode: '+254',
@@ -21,22 +49,45 @@ async function main() {
     },
   });
 
-  const trader = await prisma.profile.upsert({
-    where: { email: 'wildpharmtech9@gmail.com' },
-    update: {},
-    create: {
-      email: 'wildpharmtech9@gmail.com',
-      passwordHash: traderPass,
-      username: 'Blvd',
-      country: 'KE',
-      countryCode: '+254',
-      phoneNumber: '717702563',
-      preferredAccountType: 'real',
-      createdAt: new Date('2026-10-25T12:33:41Z'),
-    },
-  });
+  const traderEmail = (env('SEED_TRADER_EMAIL') || 'wildpharmtech9@gmail.com').toLowerCase();
+  const traderUsername = env('SEED_TRADER_USERNAME') || 'Blvd';
+  const traderPassword = env('SEED_TRADER_PASSWORD');
+  let trader: { id: string } | null = null;
 
-  for (const uid of [admin.id, trader.id]) {
+  if (traderPassword) {
+    if (traderPassword.length < 8 || traderPassword.includes('replace-with')) {
+      throw new Error('SEED_TRADER_PASSWORD must be a real password of at least 8 characters (replace the example placeholder).');
+    }
+    const traderPass = await bcrypt.hash(traderPassword, 10);
+    trader = await prisma.profile.upsert({
+      where: { email: traderEmail },
+      update: { passwordHash: traderPass, username: traderUsername },
+      create: {
+        email: traderEmail,
+        passwordHash: traderPass,
+        username: traderUsername,
+        country: 'KE',
+        countryCode: '+254',
+        phoneNumber: '717702563',
+        preferredAccountType: 'real',
+        createdAt: new Date('2026-10-25T12:33:41Z'),
+      },
+    });
+  } else {
+    const existingTrader = await prisma.profile.findUnique({ where: { email: traderEmail } });
+    if (existingTrader) {
+      const lockedPass = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+      await prisma.profile.update({ where: { id: existingTrader.id }, data: { passwordHash: lockedPass } });
+      console.log('[seed] SEED_TRADER_PASSWORD not set — existing demo trader password rotated; sign-in disabled');
+    } else {
+      console.log('[seed] SEED_TRADER_PASSWORD not set — demo trader account skipped');
+    }
+  }
+
+  if (adminEmail !== 'admin@tradeitx.com') await lockLegacyAccount('admin@tradeitx.com', true);
+  if (traderEmail !== 'wildpharmtech9@gmail.com') await lockLegacyAccount('wildpharmtech9@gmail.com', false);
+
+  for (const uid of [admin.id, ...(trader ? [trader.id] : [])]) {
     await prisma.balance.upsert({
       where: { userId_accountType: { userId: uid, accountType: 'real' } },
       update: {},
@@ -54,23 +105,27 @@ async function main() {
     });
   }
 
-  const existingTx = await prisma.transaction.findFirst({ where: { providerRef: 'ws_CO_25102026153901329717702563' } });
-  if (!existingTx) {
-    await prisma.transaction.create({
-      data: {
-        userId: trader.id,
-        accountType: 'real',
-        type: 'deposit',
-        amount: 16,
-        feeAmount: 0,
-        provider: 'mpesa',
-        providerRef: 'ws_CO_25102026153901329717702563',
-        status: 'failed',
-        statusReason: 'Rail declined the STK request',
-        details: 'M-Pesa deposit via Nexus Pay: ws_CO_25102026153901329717702563',
-        createdAt: new Date('2026-10-25T12:39:25Z'),
-      },
+  if (trader) {
+    const existingTx = await prisma.transaction.findFirst({
+      where: { userId: trader.id, providerRef: 'ws_CO_25102026153901329717702563' },
     });
+    if (!existingTx) {
+      await prisma.transaction.create({
+        data: {
+          userId: trader.id,
+          accountType: 'real',
+          type: 'deposit',
+          amount: 16,
+          feeAmount: 0,
+          provider: 'mpesa',
+          providerRef: 'ws_CO_25102026153901329717702563',
+          status: 'failed',
+          statusReason: 'Rail declined the STK request',
+          details: 'M-Pesa deposit via Nexus Pay: ws_CO_25102026153901329717702563',
+          createdAt: new Date('2026-10-25T12:39:25Z'),
+        },
+      });
+    }
   }
 
   const traders = [
@@ -136,29 +191,36 @@ async function main() {
     await prisma.instrument.upsert({ where: { symbol: i.symbol }, update: i, create: i });
   }
 
-  const ticketCount = await prisma.supportTicket.count({ where: { userId: trader.id } });
-  if (ticketCount === 0) {
-    await prisma.supportTicket.create({
-      data: {
-        userId: trader.id,
-        subject: 'Verification timeline',
-        status: 'CLOSED',
-        assignedAgentName: 'Brabicana',
-        messages: {
-          create: [
-            { senderType: 'USER', senderName: 'Blvd', body: 'How long does account verification usually take?' },
-            { senderType: 'AGENT', senderName: 'Brabicana', body: 'Usually under 24 hours once documents are received. Reply here if it takes longer.' },
-          ],
+  if (trader) {
+    const ticketCount = await prisma.supportTicket.count({ where: { userId: trader.id } });
+    if (ticketCount === 0) {
+      await prisma.supportTicket.create({
+        data: {
+          userId: trader.id,
+          subject: 'Verification timeline',
+          status: 'CLOSED',
+          assignedAgentName: 'Brabicana',
+          messages: {
+            create: [
+              { senderType: 'USER', senderName: traderUsername, body: 'How long does account verification usually take?' },
+              { senderType: 'AGENT', senderName: 'Brabicana', body: 'Usually under 24 hours once documents are received. Reply here if it takes longer.' },
+            ],
+          },
         },
-      },
-    });
+      });
+    }
   }
 
   await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '1' }, create: { key: 'seed_version', value: '1' } });
 
   console.log('Seed complete');
-  console.log('  trader: wildpharmtech9@gmail.com / TraderDemo123!');
-  console.log('  admin : admin@tradeitx.com / BrabicanaAdmin123!');
+  console.log(`  admin : ${adminEmail} (password from SEED_ADMIN_PASSWORD)`);
+  if (trader) console.log(`  trader: ${traderEmail} (password from SEED_TRADER_PASSWORD)`);
 }
 
-main().finally(() => prisma.$disconnect());
+main()
+  .catch((err) => {
+    console.error('[seed] failed:', (err as Error).message);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import jwt from 'jsonwebtoken';
 import { prisma } from './db.js';
+import { resolveSuspension, touchLastActive } from './services/accountStatus.js';
 
 export const COOKIE = 'tx_session';
 const DEV_SECRET = 'dev-jwt-secret-change-in-production';
@@ -38,6 +39,8 @@ export type AuthUser = {
   username: string;
   userType: string;
   frozen: boolean;
+  suspensionReason: string | null;
+  suspendedUntil: Date | null;
   kycRequired: boolean;
   preferredAccountType: string;
 };
@@ -71,9 +74,16 @@ export async function loadUser(token: string | null): Promise<AuthUser | null> {
     where: { id: uid },
     select: {
       id: true, email: true, username: true, userType: true,
-      frozen: true, kycRequired: true, preferredAccountType: true,
+      frozen: true, suspendedUntil: true, suspensionReason: true,
+      kycRequired: true, preferredAccountType: true,
     },
   });
+  if (!p) return null;
+  const stillSuspended = await resolveSuspension(p);
+  if (!stillSuspended && p.frozen) {
+    return { ...p, frozen: false, suspendedUntil: null, suspensionReason: null };
+  }
+  if (!stillSuspended) touchLastActive(p.id);
   return p;
 }
 
@@ -86,7 +96,16 @@ declare module 'fastify' {
 export async function requireUser(req: FastifyRequest, reply: FastifyReply) {
   const user = await loadUser(readToken(req));
   if (!user) return reply.code(401).send({ error: 'UNAUTHENTICATED' });
-  if (user.frozen) return reply.code(403).send({ error: 'ACCOUNT_FROZEN' });
+  if (user.frozen) {
+    return reply.code(403).send({
+      error: 'ACCOUNT_SUSPENDED',
+      reason: user.suspensionReason,
+      suspendedUntil: user.suspendedUntil?.toISOString() ?? null,
+      message: user.suspensionReason
+        ? `Account suspended: ${user.suspensionReason}`
+        : 'Account suspended',
+    });
+  }
   req.user = user;
 }
 

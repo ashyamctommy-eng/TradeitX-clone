@@ -17,6 +17,14 @@ export type AppSettings = {
   supportEmail: string;
   tagline: string;
   accentColor: string;
+  botAutoEnabled: boolean;
+  botCopyEnabled: boolean;
+  botAiTraderEnabled: boolean;
+  botDefaultStake: number;
+  botMaxStake: number;
+  botMinFrequencySeconds: number;
+  botMaxFrequencySeconds: number;
+  botAiTraderWinRate: number | null;
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -31,6 +39,14 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   supportEmail: DEFAULT_PUBLIC_SETTINGS.supportEmail,
   tagline: DEFAULT_PUBLIC_SETTINGS.tagline,
   accentColor: DEFAULT_ACCENT,
+  botAutoEnabled: true,
+  botCopyEnabled: true,
+  botAiTraderEnabled: true,
+  botDefaultStake: 10,
+  botMaxStake: 1000,
+  botMinFrequencySeconds: 5,
+  botMaxFrequencySeconds: 3600,
+  botAiTraderWinRate: null,
 };
 
 export const SETTING_KEYS: Record<keyof AppSettings, string> = {
@@ -45,6 +61,14 @@ export const SETTING_KEYS: Record<keyof AppSettings, string> = {
   supportEmail: 'site.supportEmail',
   tagline: 'site.tagline',
   accentColor: 'site.accentColor',
+  botAutoEnabled: 'bots.autoEnabled',
+  botCopyEnabled: 'bots.copyEnabled',
+  botAiTraderEnabled: 'bots.aiTraderEnabled',
+  botDefaultStake: 'bots.defaultStake',
+  botMaxStake: 'bots.maxStake',
+  botMinFrequencySeconds: 'bots.minFrequencySeconds',
+  botMaxFrequencySeconds: 'bots.maxFrequencySeconds',
+  botAiTraderWinRate: 'bots.aiTraderWinRate',
 };
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -63,6 +87,12 @@ function parseBool(raw: string | undefined, fallback: boolean) {
 function parseString(raw: string | undefined, fallback: string, maxLength: number) {
   if (raw === undefined) return fallback;
   return raw.trim().slice(0, maxLength);
+}
+
+function parseNullableNumber(raw: string | undefined, min: number, max: number): number | null {
+  if (raw === undefined || raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? clamp(value, min, max) : null;
 }
 
 function parseEmail(raw: string | undefined, fallback: string) {
@@ -106,6 +136,26 @@ export async function getAppSettings(): Promise<AppSettings> {
     supportEmail: parseEmail(map.get(SETTING_KEYS.supportEmail), DEFAULT_APP_SETTINGS.supportEmail),
     tagline: parseString(map.get(SETTING_KEYS.tagline), DEFAULT_APP_SETTINGS.tagline, 160),
     accentColor: normalizeHex(map.get(SETTING_KEYS.accentColor)) ?? DEFAULT_APP_SETTINGS.accentColor,
+    botAutoEnabled: parseBool(map.get(SETTING_KEYS.botAutoEnabled), DEFAULT_APP_SETTINGS.botAutoEnabled),
+    botCopyEnabled: parseBool(map.get(SETTING_KEYS.botCopyEnabled), DEFAULT_APP_SETTINGS.botCopyEnabled),
+    botAiTraderEnabled: parseBool(map.get(SETTING_KEYS.botAiTraderEnabled), DEFAULT_APP_SETTINGS.botAiTraderEnabled),
+    botDefaultStake: parseNumber(
+      map.get(SETTING_KEYS.botDefaultStake),
+      DEFAULT_APP_SETTINGS.botDefaultStake, 0.01, 1_000_000,
+    ),
+    botMaxStake: parseNumber(
+      map.get(SETTING_KEYS.botMaxStake),
+      DEFAULT_APP_SETTINGS.botMaxStake, 0.01, 1_000_000,
+    ),
+    botMinFrequencySeconds: parseNumber(
+      map.get(SETTING_KEYS.botMinFrequencySeconds),
+      DEFAULT_APP_SETTINGS.botMinFrequencySeconds, 1, 86_400,
+    ),
+    botMaxFrequencySeconds: parseNumber(
+      map.get(SETTING_KEYS.botMaxFrequencySeconds),
+      DEFAULT_APP_SETTINGS.botMaxFrequencySeconds, 1, 86_400,
+    ),
+    botAiTraderWinRate: parseNullableNumber(map.get(SETTING_KEYS.botAiTraderWinRate), 0, 100),
   };
 }
 
@@ -114,7 +164,8 @@ export async function saveAppSettings(patch: Partial<AppSettings>): Promise<AppS
     const value = patch[key];
     if (value === undefined) continue;
     let normalized: string;
-    if (typeof value === 'boolean') normalized = value ? 'true' : 'false';
+    if (value === null) normalized = '';
+    else if (typeof value === 'boolean') normalized = value ? 'true' : 'false';
     else if (key === 'accentColor') normalized = normalizeHex(String(value)) ?? DEFAULT_ACCENT;
     else if (typeof value === 'string') normalized = value.trim();
     else normalized = String(value);

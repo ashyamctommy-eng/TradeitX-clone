@@ -4,7 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
   Menu, X, LayoutDashboard, Bot, Users, Wallet, Receipt, CreditCard,
-  User2, MessageCircle, HelpCircle, LogOut, Sun, Moon, ChevronDown, ChevronRight,
+  User2, MessageCircle, HelpCircle, LogOut, Sun, Moon, ChevronDown, ChevronRight, ShieldAlert,
 } from 'lucide-react';
 import { useUser } from './user-context';
 import { useSiteSettings } from './site-settings-context';
@@ -26,7 +26,7 @@ const NAV = [
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { me, loading, account, setAccount, balance, refresh } = useUser();
+  const { me, suspended, loading, account, setAccount, balance, refresh } = useUser();
   const { settings, applySettings } = useSiteSettings();
   const router = useRouter();
   const pathname = usePathname();
@@ -40,11 +40,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!loading && !me) {
+    if (!loading && !me && !suspended) {
       const search = typeof window !== 'undefined' ? window.location.search : '';
       router.replace(`/auth?next=${encodeURIComponent(`${pathname}${search}`)}`);
     }
-  }, [loading, me, router, pathname]);
+  }, [loading, me, suspended, router, pathname]);
 
   const meId = me?.id;
   useEffect(() => {
@@ -79,6 +79,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="h-6 w-6 animate-spin rounded-full border-2 border-[var(--border-strong)] border-t-[var(--primary)]" />
+      </div>
+    );
+  }
+  if (!me && suspended) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4">
+        <div className="card w-full max-w-md p-6 text-center">
+          <div className="mx-auto mb-3 grid h-12 w-12 place-items-center rounded-full bg-red-500/10 text-red-500">
+            <ShieldAlert size={22} />
+          </div>
+          <h1 className="text-lg font-semibold">Account suspended</h1>
+          <p className="mt-2 text-sm text-[var(--muted)]">
+            {suspended.reason
+              ? `Your account has been suspended: ${suspended.reason}`
+              : 'Your account has been suspended by an administrator.'}
+          </p>
+          {suspended.until && (
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              Suspension ends {new Date(suspended.until).toLocaleString()}.
+            </p>
+          )}
+          <p className="mt-3 text-xs text-[var(--muted)]">
+            Trading, deposits and withdrawals are blocked while suspended. Contact support for help.
+          </p>
+          <button onClick={signOut} className="btn btn-outline mt-5 w-full">
+            <LogOut size={15} /> Sign out
+          </button>
+        </div>
       </div>
     );
   }

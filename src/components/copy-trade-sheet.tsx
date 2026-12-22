@@ -28,6 +28,10 @@ export function CopyTradeSheet({ open, onClose }: { open: boolean; onClose: () =
     try {
       const res = await post<{ subscribed: boolean }>(`/copy-traders/${id}/toggle`);
       setTraders((prev) => prev.map((t) => (t.id === id ? { ...t, subscribed: res.subscribed } : t)));
+    } catch (e) {
+      if ((e as Error).message === 'COPY_TRADING_DISABLED') {
+        alert('Copy trading is temporarily disabled by the administrator.');
+      }
     } finally { setBusy(null); }
   };
 

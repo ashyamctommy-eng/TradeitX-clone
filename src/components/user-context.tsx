@@ -13,6 +13,7 @@ export type Me = {
 
 type Ctx = {
   me: Me | null;
+  suspended: { reason: string | null; until: string | null } | null;
   loading: boolean;
   account: 'real' | 'demo';
   setAccount: (a: 'real' | 'demo') => Promise<void>;
@@ -24,14 +25,20 @@ const UserCtx = createContext<Ctx>(null as unknown as Ctx);
 
 export function UserProvider({ children }: { children: React.ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
+  const [suspended, setSuspended] = useState<{ reason: string | null; until: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     try {
       const data = await api<Me>('/me');
       setMe(data);
-    } catch {
+      setSuspended(null);
+    } catch (err) {
       setMe(null);
+      const e = err as { status?: number; code?: string; data?: { reason?: string | null; suspendedUntil?: string | null } };
+      if (e.status === 403 && (e.code === 'ACCOUNT_SUSPENDED' || e.code === 'ACCOUNT_FROZEN')) {
+        setSuspended({ reason: e.data?.reason ?? null, until: e.data?.suspendedUntil ?? null });
+      }
     } finally {
       setLoading(false);
     }
@@ -57,11 +64,11 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<Ctx>(() => {
     const account = me?.preferredAccountType ?? 'real';
     return {
-      me, loading, account, setAccount,
+      me, suspended, loading, account, setAccount,
       balance: me?.balances?.[account]?.amount ?? 0,
       refresh,
     };
-  }, [me, loading, setAccount, refresh]);
+  }, [me, suspended, loading, setAccount, refresh]);
 
   return <UserCtx.Provider value={value}>{children}</UserCtx.Provider>;
 }

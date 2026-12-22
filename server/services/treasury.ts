@@ -4,6 +4,7 @@ import { pushTelegramEvent } from '../telegram.js';
 import { emitUser } from '../realtime.js';
 import { getGatewaySettings, palplussEnabled } from './gatewaySettings.js';
 import { createPayout, PalPlussError } from '../../src/services/palplussService.js';
+import { suspensionActive } from './accountStatus.js';
 
 export const WITHDRAWAL_METHODS: Record<string, { label: string; min: number; eta: string }> = {
   mpesa: { label: 'M-Pesa', min: 10, eta: '~10 min after approval' },
@@ -21,6 +22,7 @@ export async function createWithdrawal(
   if (!Number.isFinite(input.amount) || input.amount < method.min) throw new Error(`MIN_WITHDRAWAL_${method.min}`);
 
   const profile = await prisma.profile.findUniqueOrThrow({ where: { id: userId } });
+  if (suspensionActive(profile)) throw new Error('ACCOUNT_SUSPENDED');
   if (profile.kycRequired) throw new Error('KYC_REQUIRED');
   if (input.accountType === 'demo') throw new Error('DEMO_NOT_WITHDRAWABLE');
 
@@ -37,6 +39,7 @@ export async function createWithdrawal(
       destinationAddress: input.destination,
       status: 'pending',
       reviewStage: 'PENDING_REVIEW',
+      statusReason: 'Pending audit approval',
       details: `${method.label} withdrawal to ${input.destination}`,
     },
   });
@@ -44,7 +47,7 @@ export async function createWithdrawal(
   await pushTelegramEvent({
     kind: 'WITHDRAWAL',
     title: `Withdrawal request · $${input.amount.toFixed(2)}`,
-    body: `${profile.username} (${profile.email})\n${method.label} → ${input.destination}\nStatus: Pending compliance & treasury review`,
+    body: `${profile.username} (${profile.email})\n${method.label} → ${input.destination}\nStatus: Pending audit approval`,
     refId: tx.id,
     status: 'PENDING_REVIEW',
     buttons: [
@@ -159,9 +162,48 @@ export async function completeWithdrawal(id: string, reference?: string) {
   return { ok: true, reference: ref };
 }
 
+export async function holdWithdrawal(id: string, reason = 'Held for further review', adminName = 'admin') {
+  const tx = await prisma.transaction.findUniqueOrThrow({ where: { id } });
+  if (tx.type !== 'withdrawal' || tx.reviewStage !== 'PENDING_REVIEW') throw new Error('INVALID_STATE');
+  const cleanReason = reason.trim() || 'Held for further review';
+  const updated = await prisma.transaction.update({
+    where: { id },
+    data: {
+      reviewStage: 'ON_HOLD',
+      status: 'pending',
+      statusReason: `On hold by ${adminName}: ${cleanReason}`,
+    },
+  });
+  emitUser(tx.userId, 'withdrawal:update', { id, stage: 'ON_HOLD', reason: cleanReason });
+  await pushTelegramEvent({
+    kind: 'WITHDRAWAL', title: 'Withdrawal put on hold', status: 'ON_HOLD',
+    body: `$${n(tx.amount).toFixed(2)} · ${tx.provider} · ${tx.destinationAddress}\n${cleanReason}`, refId: id,
+  });
+  return updated;
+}
+
+export async function releaseWithdrawalHold(id: string, adminName = 'admin') {
+  const tx = await prisma.transaction.findUniqueOrThrow({ where: { id } });
+  if (tx.type !== 'withdrawal' || tx.reviewStage !== 'ON_HOLD') throw new Error('INVALID_STATE');
+  const updated = await prisma.transaction.update({
+    where: { id },
+    data: {
+      reviewStage: 'PENDING_REVIEW',
+      status: 'pending',
+      statusReason: `Pending audit approval · hold released by ${adminName}`,
+    },
+  });
+  emitUser(tx.userId, 'withdrawal:update', { id, stage: 'PENDING_REVIEW' });
+  await pushTelegramEvent({
+    kind: 'WITHDRAWAL', title: 'Withdrawal hold released', status: 'PENDING_REVIEW',
+    body: `$${n(tx.amount).toFixed(2)} · ${tx.provider} · ${tx.destinationAddress}\nReturned to the audit queue.`, refId: id,
+  });
+  return updated;
+}
+
 export async function declineWithdrawal(id: string, reason = 'Declined by compliance', code = 'MRG-108') {
   const tx = await prisma.transaction.findUniqueOrThrow({ where: { id } });
-  if (tx.type !== 'withdrawal' || !['PENDING_REVIEW', 'PROCESSING'].includes(tx.reviewStage || '')) {
+  if (tx.type !== 'withdrawal' || !['PENDING_REVIEW', 'ON_HOLD', 'PROCESSING'].includes(tx.reviewStage || '')) {
     throw new Error('INVALID_STATE');
   }
   const amount = n(tx.amount);

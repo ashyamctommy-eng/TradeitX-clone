@@ -84,6 +84,8 @@ export function AiTraderModal({
           : code.startsWith('MIN_STAKE_') ? `Minimum trade amount is $${code.split('_').pop()}.`
           : code.startsWith('MAX_STAKE_') ? `Maximum trade amount is $${code.split('_').pop()}.`
           : code === 'INSTRUMENT_INACTIVE' ? 'Select an active market first.'
+          : code === 'AI_TRADER_DISABLED' ? 'AI Trader is temporarily disabled by the administrator.'
+          : code === 'ACCOUNT_SUSPENDED' ? 'Your account is suspended. Contact support for help.'
           : code,
       );
     } finally {

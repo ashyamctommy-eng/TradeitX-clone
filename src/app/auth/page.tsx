@@ -39,10 +39,15 @@ export default function AuthPage() {
       router.refresh();
     } catch (err) {
       const code = (err as Error).message;
+      const data = (err as { data?: { reason?: string | null; suspendedUntil?: string | null } }).data;
+      const untilText = data?.suspendedUntil
+        ? ` Suspension ends ${new Date(data.suspendedUntil).toLocaleString()}.`
+        : '';
       setError(
         code === 'INVALID_CREDENTIALS' ? 'Email or password is incorrect.'
           : code === 'EMAIL_TAKEN' ? 'An account with that email already exists.'
-          : code === 'ACCOUNT_FROZEN' ? `This account is frozen. Contact support at ${settings.supportEmail}.`
+          : code === 'ACCOUNT_SUSPENDED' || code === 'ACCOUNT_FROZEN'
+            ? `This account is suspended${data?.reason ? `: ${data.reason}` : ''}.${untilText} Contact support at ${settings.supportEmail}.`
           : code,
       );
     } finally { setBusy(false); }

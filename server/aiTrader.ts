@@ -4,6 +4,8 @@ import { n, D, getBalances } from './money.js';
 import { market } from './market.js';
 import { openTrade, serializeTrade } from './engine.js';
 import { emitUser } from './realtime.js';
+import { getAppSettings } from './services/appSettings.js';
+import { suspensionActive } from './services/accountStatus.js';
 import * as ta from '../src/lib/indicators.js';
 
 export const AI_TRADER_DURATION = 15;
@@ -297,7 +299,9 @@ export async function getAiTraderState(userId: string): Promise<AiTraderPayload>
 export async function startAiTrader(userId: string, input: StartAiTraderInput = {}): Promise<AiTraderPayload> {
   const profile = await prisma.profile.findUnique({ where: { id: userId } });
   if (!profile) throw new Error('USER_NOT_FOUND');
-  if (profile.frozen) throw new Error('ACCOUNT_FROZEN');
+  if (suspensionActive(profile)) throw new Error('ACCOUNT_SUSPENDED');
+  const settings = await getAppSettings();
+  if (!settings.botAiTraderEnabled) throw new Error('AI_TRADER_DISABLED');
 
   const row = await ensureRow(userId);
   const symbol = (input.symbol?.trim() || row.symbol || 'EUR/USD');
@@ -308,6 +312,7 @@ export async function startAiTrader(userId: string, input: StartAiTraderInput = 
   if (!Number.isFinite(amount) || amount <= 0) throw new Error('INVALID_AMOUNT');
   if (amount < cfg.minStake) throw new Error(`MIN_STAKE_${cfg.minStake}`);
   if (amount > cfg.maxStake) throw new Error(`MAX_STAKE_${cfg.maxStake}`);
+  if (amount > settings.botMaxStake) throw new Error(`MAX_STAKE_${settings.botMaxStake}`);
 
   const accountType = input.accountType ?? (profile.preferredAccountType === 'demo' ? 'demo' : 'real');
   const balances = await getBalances(userId);
@@ -404,7 +409,9 @@ export async function runAiTraders() {
 
 async function runOne(state: Awaited<ReturnType<typeof prisma.aiTraderState.findMany>>[number]) {
   const profile = await prisma.profile.findUnique({ where: { id: state.userId } });
-  if (!profile || profile.frozen) return;
+  if (!profile || suspensionActive(profile)) return;
+  const settings = await getAppSettings();
+  if (!settings.botAiTraderEnabled) return;
 
   // Never stack a second trade while an AI trade is still open.
   const open = await prisma.trade.findFirst({
@@ -416,7 +423,7 @@ async function runOne(state: Awaited<ReturnType<typeof prisma.aiTraderState.find
   const cfg = market.config(state.symbol);
   if (!cfg || !cfg.isActive) return;
 
-  const amount = n(state.amount as never);
+  const amount = Math.min(n(state.amount as never), settings.botMaxStake);
   const accountType = state.accountType === 'demo' ? 'demo' : 'real';
   if (!Number.isFinite(amount) || amount <= 0) return;
 

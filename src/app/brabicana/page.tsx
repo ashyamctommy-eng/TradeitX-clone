@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   LayoutDashboard, Users, ArrowDownLeft, ArrowUpRight, Wrench, MessageSquare,
-  Send, LogOut, Search, RefreshCw, ShieldAlert, CreditCard, Settings as SettingsIcon,
+  Send, LogOut, RefreshCw, ShieldAlert, CreditCard, Settings as SettingsIcon, Bot,
 } from 'lucide-react';
 import { api, post } from '@/lib/api';
 import { Badge, Button, Card, Field, Modal, Spinner } from '@/components/ui';
@@ -17,11 +17,17 @@ import {
 import { SettingsPanel } from '@/components/admin-settings';
 import { PaymentIcon } from '@/components/payment-icon';
 import { useSiteSettings } from '@/components/site-settings-context';
+import { UsersPanel } from '@/components/admin-users';
+import { WithdrawalsPanel } from '@/components/admin-withdrawals';
+import { BotsPanel } from '@/components/admin-bots';
 
-type Section = 'overview' | 'users' | 'deposits' | 'withdrawals' | 'gateways' | 'instruments' | 'settings' | 'support' | 'telegram';
+type Section = 'overview' | 'users' | 'bots' | 'deposits' | 'withdrawals' | 'gateways' | 'instruments' | 'settings' | 'support' | 'telegram';
 
-type Overview = { users: number; depositsTotal: number; withdrawalsTotal: number; pendingDeposits: number; pendingWithdrawals: number; tickets: number; trades: number; livePaymentsEnabled: boolean };
-type User = { id: string; email: string; username: string; userType: string; frozen: boolean; kycRequired: boolean; country: string; preferredAccountType: string; balances: Record<string, { amount: number; locked: number }>; createdAt: string };
+type Overview = {
+  users: number; depositsTotal: number; withdrawalsTotal: number;
+  pendingDeposits: number; pendingWithdrawals: number; pendingAuditWithdrawals?: number;
+  suspendedUsers?: number; tickets: number; trades: number; livePaymentsEnabled: boolean;
+};
 type Tx = { id: string; user: string; email: string; type: string; amount: number; provider: string; ref: string | null; status: string; stage: string | null; reason: string | null; destination: string | null; createdAt: string; details: string };
 type Ticket = { id: string; subject: string; status: string; user: string; email: string; updatedAt: string; lastMessage: string };
 type TgEvent = { id: string; direction: string; kind: string; title: string; body: string; status: string; refId: string | null; createdAt: string; buttons: { text: string; data: string }[] };
@@ -47,16 +53,12 @@ export default function AdminPage() {
   const [ready, setReady] = useState(false);
   const [section, setSection] = useState<Section>('overview');
   const [ov, setOv] = useState<Overview | null>(null);
-  const [users, setUsers] = useState<User[]>([]);
-  const [q, setQ] = useState('');
   const [deps, setDeps] = useState<Tx[]>([]);
-  const [wds, setWds] = useState<Tx[]>([]);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [tg, setTg] = useState<{ configured: boolean; events: TgEvent[] }>({ configured: false, events: [] });
   const [instruments, setInstruments] = useState<AdminInstrument[]>([]);
   const [settings, setSettings] = useState<AdminSettings>(DEFAULT_SETTINGS);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [adjust, setAdjust] = useState<User | null>(null);
   const [thread, setThread] = useState<{ id: string; subject: string; user: string; messages: { id: string; senderType: string; senderName: string; body: string; createdAt: string }[] } | null>(null);
   const [reply, setReply] = useState('');
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: () => Promise<void> } | null>(null);
@@ -74,26 +76,21 @@ export default function AdminPage() {
   }, [router]);
 
   const loadAll = useCallback(async () => {
-    const [o, d, w, t, g, i, inv, st] = await Promise.all([
+    const [o, d, t, g, i, inv, st] = await Promise.all([
       api<Overview>('/admin/overview').catch(() => null),
       api<Tx[]>('/admin/transactions?type=deposit&status=pending').catch(() => []),
-      api<Tx[]>('/admin/transactions?type=withdrawal').catch(() => []),
       api<Ticket[]>('/admin/tickets').catch(() => []),
       api<{ configured: boolean; events: TgEvent[] }>('/admin/telegram').catch(() => ({ configured: false, events: [] })),
       api<AdminInstrument[]>('/admin/instruments').catch(() => []),
       api<Invoice[]>('/admin/crypto/invoices').catch(() => []),
       api<AdminSettings>('/admin/settings').catch(() => null),
     ]);
-    setOv(o); setDeps(d); setWds(w); setTickets(t); setTg(g); setInstruments(i); setInvoices(inv);
+    setOv(o); setDeps(d); setTickets(t); setTg(g); setInstruments(i); setInvoices(inv);
     if (st) setSettings(st);
   }, []);
 
-  const loadUsers = useCallback(async (query = '') => {
-    setUsers(await api<User[]>(`/admin/users?q=${encodeURIComponent(query)}`));
-  }, []);
-
   useEffect(() => { guard(); }, [guard]);
-  useEffect(() => { if (ready) { loadAll(); loadUsers(); } }, [ready, loadAll, loadUsers]);
+  useEffect(() => { if (ready) loadAll(); }, [ready, loadAll]);
 
   useEffect(() => {
     if (!ready) return;
@@ -105,7 +102,7 @@ export default function AdminPage() {
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
-    try { await fn(); await loadAll(); if (section === 'users') await loadUsers(q); }
+    try { await fn(); await loadAll(); }
     catch (e) { alert((e as Error).message); }
     finally { setBusy(false); setConfirm(null); }
   };
@@ -147,6 +144,7 @@ export default function AdminPage() {
         {([
           ['overview', 'Overview', LayoutDashboard],
           ['users', 'Users', Users],
+          ['bots', 'Bots', Bot],
           ['deposits', 'Deposits', ArrowDownLeft],
           ['withdrawals', 'Withdrawals', ArrowUpRight],
           ['gateways', 'Gateways', CreditCard],
@@ -162,8 +160,10 @@ export default function AdminPage() {
               section === id && 'bg-white/[0.07] text-white')}
           >
             <Icon size={15} /> {label}
-            {id === 'withdrawals' && ov && ov.pendingWithdrawals > 0 && (
-              <span className="ml-auto rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-ink)]">{ov.pendingWithdrawals}</span>
+            {id === 'withdrawals' && ov && (ov.pendingAuditWithdrawals ?? ov.pendingWithdrawals) > 0 && (
+              <span className="ml-auto rounded-full bg-[var(--primary)] px-1.5 text-[10px] font-bold text-[var(--primary-ink)]">
+                {ov.pendingAuditWithdrawals ?? ov.pendingWithdrawals}
+              </span>
             )}
             {id === 'deposits' && ov && ov.pendingDeposits > 0 && (
               <span className="ml-auto rounded-full bg-white/10 px-1.5 text-[10px] font-bold">{ov.pendingDeposits}</span>
@@ -180,7 +180,7 @@ export default function AdminPage() {
 
       <main className="min-w-0 flex-1 p-4 md:p-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-lg font-semibold capitalize">{section === 'support' ? 'Support desk' : section === 'telegram' ? 'Telegram command center' : section === 'gateways' ? 'Payment gateways' : section === 'settings' ? 'Platform settings' : section}</h1>
+          <h1 className="text-lg font-semibold capitalize">{section === 'support' ? 'Support desk' : section === 'telegram' ? 'Telegram command center' : section === 'gateways' ? 'Payment gateways' : section === 'settings' ? 'Platform settings' : section === 'bots' ? 'Bot management' : section === 'users' ? 'Accounts monitoring' : section === 'withdrawals' ? 'Withdrawal audit' : section}</h1>
           <Button variant="outline" size="sm" onClick={() => run(loadAll)} className="border-white/15 text-white">
             <RefreshCw size={13} /> Refresh
           </Button>
@@ -192,8 +192,9 @@ export default function AdminPage() {
               {[
                 ['Users', String(ov.users)], ['Trades', String(ov.trades)],
                 ['Deposits (settled)', usd(ov.depositsTotal)], ['Withdrawals (paid)', usd(ov.withdrawalsTotal)],
-                ['Pending deposits', String(ov.pendingDeposits)], ['Pending withdrawals', String(ov.pendingWithdrawals)],
-                ['Open tickets', String(ov.tickets)], ['Live payments', ov.livePaymentsEnabled ? 'enabled' : 'disabled'],
+                ['Pending deposits', String(ov.pendingDeposits)], ['Pending audit withdrawals', String(ov.pendingAuditWithdrawals ?? ov.pendingWithdrawals)],
+                ['Suspended accounts', String(ov.suspendedUsers ?? 0)], ['Open tickets', String(ov.tickets)],
+                ['Live payments', ov.livePaymentsEnabled ? 'enabled' : 'disabled'],
               ].map(([k, v]) => (
                 <Card key={k} className="border-white/10 bg-white/[0.04] p-4">
                   <p className="text-[10px] uppercase tracking-[0.12em] text-white/40">{k}</p>
@@ -204,50 +205,16 @@ export default function AdminPage() {
             <Card className="mt-4 border-white/10 bg-white/[0.03] p-4">
               <h2 className="mb-2 text-sm font-semibold">Operational note</h2>
               <p className="text-xs leading-relaxed text-white/50">
-                Withdrawals move PENDING_REVIEW → PROCESSING → COMPLETED entirely on admin action. Nothing is auto-settled on a timer.
-                Every deposit is credited only after confirmation from its rail. All transitions are logged here and mirrored to Telegram.
+                Withdrawals start as pending audit approval (PENDING_REVIEW); admins can hold, approve to PROCESSING, complete with a reference, or decline with a refund — nothing is auto-settled on a timer.
+                Suspended accounts are blocked from login, trading, deposits and withdrawals. Bot strategy edits, win-rate controls and global switches take effect without a redeploy.
               </p>
             </Card>
           </>
         )}
 
-        {section === 'users' && (
-          <div>
-            <div className="mb-3 flex gap-2">
-              <div className="relative flex-1 max-w-sm">
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-white/30" />
-                <input className="input border-white/10 bg-white/[0.04] pl-8 text-white" placeholder="Search email or username"
-                  value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && loadUsers(q)} />
-              </div>
-              <Button variant="outline" size="sm" className="border-white/15 text-white" onClick={() => loadUsers(q)}>Search</Button>
-            </div>
-            <Card className="border-white/10 bg-white/[0.03]">
-              {users.map((u) => (
-                <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 last:border-0">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">{u.username} <span className="text-xs font-normal text-white/40">{u.email}</span></p>
-                    <p className="text-[11px] text-white/40">
-                      Real {usd(u.balances.real?.amount ?? 0)} · Demo {usd(u.balances.demo?.amount ?? 0)} · {u.country || '—'} · {u.userType}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone={u.frozen ? 'negative' : 'positive'} className="h-5 px-2 text-[10px]">{u.frozen ? 'Frozen' : 'Active'}</Badge>
-                    {u.kycRequired && <Badge tone="warning" className="h-5 px-2 text-[10px]">KYC</Badge>}
-                    <Button size="sm" variant="outline" className="border-white/15 text-white" onClick={() => setAdjust(u)}>Adjust</Button>
-                    <Button size="sm" variant="ghost" className="text-white/60"
-                      onClick={() => run(() => post(`/admin/users/${u.id}/flags`, { frozen: !u.frozen }))}>
-                      {u.frozen ? 'Unfreeze' : 'Freeze'}
-                    </Button>
-                    <Button size="sm" variant="ghost" className="text-white/60"
-                      onClick={() => run(() => post(`/admin/users/${u.id}/flags`, { kycRequired: !u.kycRequired }))}>
-                      {u.kycRequired ? 'Clear KYC' : 'Require KYC'}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </Card>
-          </div>
-        )}
+        {section === 'users' && <UsersPanel />}
+
+        {section === 'bots' && <BotsPanel />}
 
         {section === 'deposits' && (
           <>
@@ -294,45 +261,7 @@ export default function AdminPage() {
           </>
         )}
 
-        {section === 'withdrawals' && (
-          <Card className="border-white/10 bg-white/[0.03]">
-            {wds.length === 0 && <p className="p-6 text-center text-xs text-white/35">No withdrawal requests.</p>}
-            {wds.map((w) => (
-              <div key={w.id} className="border-b border-white/10 px-4 py-3 last:border-0">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium">{usd(w.amount)} · {w.provider} <span className="text-xs font-normal text-white/40">{w.destination}</span></p>
-                    <p className="text-[11px] text-white/40">{w.user} · {dt(w.createdAt)}</p>
-                  </div>
-                  <Badge tone={w.stage === 'COMPLETED' ? 'positive' : w.stage === 'DECLINED' ? 'negative' : 'warning'} className="h-5 px-2 text-[10px]">
-                    {w.stage ?? w.status}
-                  </Badge>
-                </div>
-                {w.reason && <p className="mt-1 text-[11px] text-white/35">{w.reason}</p>}
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {w.stage === 'PENDING_REVIEW' && (
-                    <>
-                      <Button size="sm" onClick={() => setConfirm({
-                        title: 'Approve withdrawal?', body: `Move ${usd(w.amount)} for ${w.user} to PROCESSING.`,
-                        action: async () => { await post(`/admin/withdrawals/${w.id}/approve`); },
-                      })}>Approve</Button>
-                      <Button size="sm" variant="outline" className="border-red-500/40 text-red-300" onClick={() => setConfirm({
-                        title: 'Decline and refund?', body: `Return ${usd(w.amount)} to ${w.user}'s real balance with code MRG-108.`,
-                        action: async () => { await post(`/admin/withdrawals/${w.id}/decline`, { reason: 'Declined by compliance', code: 'MRG-108' }); },
-                      })}>Decline & refund</Button>
-                    </>
-                  )}
-                  {w.stage === 'PROCESSING' && (
-                    <Button size="sm" onClick={() => setConfirm({
-                      title: 'Mark as paid?', body: `Settle ${usd(w.amount)}. A transaction reference will be generated.`,
-                      action: async () => { await post(`/admin/withdrawals/${w.id}/complete`, {}); },
-                    })}>Mark completed</Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </Card>
-        )}
+        {section === 'withdrawals' && <WithdrawalsPanel />}
 
         {section === 'gateways' && <GatewaysPanel />}
 
@@ -473,33 +402,6 @@ export default function AdminPage() {
           </>
         )}
       </main>
-
-      {/* adjust modal */}
-      <Modal open={Boolean(adjust)} onClose={() => setAdjust(null)} title={`Adjust balance · ${adjust?.username ?? ''}`}>
-        {adjust && (
-          <form onSubmit={async (e) => {
-            e.preventDefault();
-            const fd = new FormData(e.currentTarget as HTMLFormElement);
-            await run(() => post(`/admin/users/${adjust.id}/balance`, {
-              accountType: fd.get('accountType'), direction: fd.get('direction'),
-              amount: Number(fd.get('amount')), reason: String(fd.get('reason') || 'Admin adjustment'),
-            }));
-            setAdjust(null);
-          }} className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Account">
-                <select name="accountType" className="input"><option value="real">Real</option><option value="demo">Demo</option></select>
-              </Field>
-              <Field label="Direction">
-                <select name="direction" className="input"><option value="credit">Credit</option><option value="debit">Debit</option></select>
-              </Field>
-            </div>
-            <Field label="Amount (USD)"><input name="amount" type="number" min={0.01} step="0.01" className="input" required /></Field>
-            <Field label="Reason"><input name="reason" className="input" placeholder="Goodwill credit / correction" /></Field>
-            <Button type="submit" className="w-full" disabled={busy}>Apply adjustment</Button>
-          </form>
-        )}
-      </Modal>
 
       {/* confirm modal */}
       <Modal open={Boolean(confirm)} onClose={() => setConfirm(null)} title={confirm?.title} width={460}>

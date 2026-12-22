@@ -7,6 +7,7 @@ import { n, D, getBalances } from '../money.js';
 import { market } from '../market.js';
 import { openTrade, serializeTrade, signalSnapshot, momentumDirection } from '../engine.js';
 import { emitUser } from '../realtime.js';
+import { getAppSettings } from '../services/appSettings.js';
 
 export async function tradingRoutes(app: FastifyInstance) {
   app.get('/balances', { preHandler: requireUser }, async (req) => getBalances(req.user!.id));
@@ -39,6 +40,10 @@ export async function tradingRoutes(app: FastifyInstance) {
   });
 
   app.post('/trades', { preHandler: requireUser }, async (req, reply) => {
+    const profile = await prisma.profile.findUnique({ where: { id: req.user!.id }, select: { frozen: true, suspendedUntil: true } });
+    if (profile && profile.frozen && (!profile.suspendedUntil || profile.suspendedUntil.getTime() > Date.now())) {
+      return reply.code(403).send({ error: 'ACCOUNT_SUSPENDED' });
+    }
     const body = z.object({
       symbol: z.string(),
       direction: z.enum(['BUY', 'SELL']),
@@ -131,19 +136,25 @@ export async function tradingRoutes(app: FastifyInstance) {
     };
   });
 
-  app.put('/auto-trade/config', { preHandler: requireUser }, async (req) => {
+  app.put('/auto-trade/config', { preHandler: requireUser }, async (req, reply) => {
+    const settings = await getAppSettings();
     const body = z.object({
       isRunning: z.boolean().optional(),
       activeStrategies: z.array(z.string()).optional(),
-      frequencySeconds: z.number().int().min(5).max(3600).optional(),
-      fixedAmount: z.number().positive().optional(),
+      frequencySeconds: z.number().int().min(settings.botMinFrequencySeconds).max(settings.botMaxFrequencySeconds).optional(),
+      fixedAmount: z.number().positive().max(settings.botMaxStake).optional(),
       riskLevel: z.number().int().min(1).max(5).optional(),
       reinvestProfits: z.boolean().optional(),
       useMarketAnalysis: z.boolean().optional(),
-    }).parse(req.body);
-
-    const data: Record<string, unknown> = { ...body };
-    if (body.activeStrategies) data.activeStrategies = JSON.stringify(body.activeStrategies);
+    }).safeParse(req.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'INVALID_CONFIG', issues: body.error.flatten().fieldErrors });
+    }
+    if (body.data.isRunning && !settings.botAutoEnabled) {
+      return reply.code(403).send({ error: 'AUTO_BOTS_DISABLED' });
+    }
+    const data: Record<string, unknown> = { ...body.data };
+    if (body.data.activeStrategies) data.activeStrategies = JSON.stringify(body.data.activeStrategies);
     const cfg = await prisma.autoTradeConfig.upsert({
       where: { userId: req.user!.id },
       create: { userId: req.user!.id, ...data },
@@ -180,14 +191,17 @@ export async function tradingRoutes(app: FastifyInstance) {
 
   /* ---------------- copy trading ---------------- */
   app.get('/copy-traders', { preHandler: requireUser }, async (req) => {
-    const traders = await prisma.copyTrader.findMany({ orderBy: { sortOrder: 'asc' } });
+    const traders = await prisma.copyTrader.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } });
     const subs = await prisma.userCopySubscription.findMany({ where: { userId: req.user!.id } });
     const active = new Set(subs.filter((s) => s.active).map((s) => s.traderId));
     return traders.map((t) => ({ ...t, subscribed: active.has(t.id) }));
   });
 
-  app.post('/copy-traders/:id/toggle', { preHandler: requireUser }, async (req) => {
+  app.post('/copy-traders/:id/toggle', { preHandler: requireUser }, async (req, reply) => {
     const { id } = req.params as { id: string };
+    const settings = await getAppSettings();
+    const trader = await prisma.copyTrader.findUnique({ where: { id } });
+    if (!trader || !trader.isActive) return reply.code(404).send({ error: 'TRADER_NOT_FOUND' });
     const existing = await prisma.userCopySubscription.findUnique({
       where: { userId_traderId: { userId: req.user!.id, traderId: id } },
     });
@@ -195,8 +209,13 @@ export async function tradingRoutes(app: FastifyInstance) {
       const updated = await prisma.userCopySubscription.update({
         where: { id: existing.id }, data: { active: !existing.active },
       });
+      if (updated.active && !settings.botCopyEnabled) {
+        await prisma.userCopySubscription.update({ where: { id: existing.id }, data: { active: false } });
+        return reply.code(403).send({ error: 'COPY_TRADING_DISABLED' });
+      }
       return { subscribed: updated.active };
     }
+    if (!settings.botCopyEnabled) return reply.code(403).send({ error: 'COPY_TRADING_DISABLED' });
     await prisma.userCopySubscription.create({ data: { userId: req.user!.id, traderId: id } });
     return { subscribed: true };
   });

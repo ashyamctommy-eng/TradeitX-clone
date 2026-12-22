@@ -20,7 +20,8 @@ const METHODS = [
 ];
 
 const STAGES: Record<string, { label: string; tone: 'neutral' | 'warning' | 'positive' | 'negative'; icon: typeof Clock }> = {
-  PENDING_REVIEW: { label: 'Pending compliance & treasury review', tone: 'warning', icon: Clock },
+  PENDING_REVIEW: { label: 'Pending audit approval', tone: 'warning', icon: Clock },
+  ON_HOLD: { label: 'On hold · under review', tone: 'warning', icon: Clock },
   PROCESSING: { label: 'Approved · payout in progress', tone: 'neutral', icon: Clock },
   COMPLETED: { label: 'Completed', tone: 'positive', icon: CheckCircle2 },
   DECLINED: { label: 'Declined · refunded', tone: 'negative', icon: XCircle },
@@ -54,7 +55,7 @@ export default function WithdrawalPage() {
     setBusy(true); setError(null); setOk(null);
     try {
       await post('/withdrawals', { accountType: 'real', amount, method, destination: destination || '+254717702563' });
-      setOk('Withdrawal submitted · pending compliance & treasury review (ETA 24h).');
+      setOk('Withdrawal submitted · pending audit approval. Funds stay locked until an administrator approves or declines it.');
       await load(); await refresh();
     } catch (err) {
       const code = (err as Error).message;
@@ -62,6 +63,7 @@ export default function WithdrawalPage() {
         code === 'INSUFFICIENT_FUNDS' ? 'Insufficient available real balance.'
           : code.startsWith('MIN_WITHDRAWAL') ? `Minimum for this method is ${usd(Number(code.split('_').pop()))}.`
           : code === 'KYC_REQUIRED' ? 'KYC verification is required before withdrawing.'
+          : code === 'ACCOUNT_SUSPENDED' ? 'Your account is suspended. Contact support for help.'
           : code,
       );
     } finally { setBusy(false); }
@@ -106,7 +108,7 @@ export default function WithdrawalPage() {
               {busy ? 'Submitting…' : 'Request withdrawal'}
             </Button>
             <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-              Every request is reviewed by compliance and treasury. Funds are held in your locked balance until the request is approved or declined; you can cancel while it is still pending.
+              Every request starts as <span className="font-semibold text-[var(--text)]">pending audit approval</span> and is never auto-processed. Funds are held in your locked balance until an administrator approves or declines the request; you can cancel while it is still pending audit approval.
             </p>
           </form>
         </Card>
@@ -128,12 +130,24 @@ export default function WithdrawalPage() {
                     </div>
                     <Badge tone={stage.tone} className="h-6 shrink-0"><Icon size={11} /> {stage.label}</Badge>
                   </div>
+                  {w.stage === 'PENDING_REVIEW' && (
+                    <p className="mt-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+                      Awaiting audit approval — an administrator will approve or decline this request.
+                    </p>
+                  )}
                   {w.reason && <p className="mt-1.5 text-[11px] text-[var(--muted)]">{w.reason}</p>}
                   {w.reference && <p className="mt-1 text-[11px] text-[var(--muted)]">Ref: <span className="font-mono">{w.reference}</span></p>}
-                  {w.stage === 'PENDING_REVIEW' && (
-                    <button onClick={() => cancel(w.id)} className="mt-2 text-[11px] font-medium text-red-600 underline-offset-2 hover:underline dark:text-red-400">
-                      Cancel & return to balance
-                    </button>
+                  {(w.stage === 'PENDING_REVIEW' || w.stage === 'ON_HOLD') && (
+                    <div className="mt-2 flex items-center gap-3">
+                      {w.stage === 'PENDING_REVIEW' && (
+                        <button onClick={() => cancel(w.id)} className="text-[11px] font-medium text-red-600 underline-offset-2 hover:underline dark:text-red-400">
+                          Cancel & return to balance
+                        </button>
+                      )}
+                      <span className="text-[10px] uppercase tracking-wide text-[var(--muted)]">
+                        1 Requested · 2 Audit approval · 3 Payout
+                      </span>
+                    </div>
                   )}
                 </div>
               );

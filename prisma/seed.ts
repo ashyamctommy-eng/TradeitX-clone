@@ -135,10 +135,10 @@ async function main() {
     { name: 'Achieng Akinyi', flag: '🇰🇪', strategy: 'Forex Breakout', pairs: 'USD/JPY, EUR/USD', risk: 'Medium', winRate: 82.8, profit: 9.1, trades: 165, drawdown: 11.2, followers: 1500, lastTradeMins: 60, sortOrder: 4 },
     { name: 'Wanjiru Mwangi', flag: '🇰🇪', strategy: 'Swing Trader', pairs: 'EUR/JPY, GBP/JPY', risk: 'Low', winRate: 82.3, profit: 10.8, trades: 183, drawdown: 11.3, followers: 2200, lastTradeMins: 240, sortOrder: 5 },
   ];
+  // Copy-trader stats are seeded once; admin edits made in the Bots panel survive deploys.
   for (const t of traders) {
     const existing = await prisma.copyTrader.findFirst({ where: { name: t.name } });
-    if (existing) await prisma.copyTrader.update({ where: { id: existing.id }, data: t });
-    else await prisma.copyTrader.create({ data: t });
+    if (!existing) await prisma.copyTrader.create({ data: { ...t, isActive: true } });
   }
 
   const strategies = [
@@ -167,8 +167,11 @@ async function main() {
       configJson: JSON.stringify({ symbol: 'XAU/USD', frequency: 45, duration: 30, maxConcurrent: 2 }),
     },
   ];
+  // Built-in strategies are seeded once; admin edits (simulated win rate,
+  // display fields, config) must survive subsequent releases.
   for (const st of strategies) {
-    await prisma.aiStrategy.upsert({ where: { id: st.id }, update: st, create: st });
+    const existing = await prisma.aiStrategy.findUnique({ where: { id: st.id } });
+    if (!existing) await prisma.aiStrategy.create({ data: { ...st, simulatedWinRate: null } });
   }
 
   // migrate legacy strategy names to the seeded ids
@@ -258,10 +261,18 @@ async function main() {
       { key: 'site.tagline', value: 'A world of markets. A platform of possibilities.' },
       { key: 'site.accentColor', value: '#FFCC00' },
       { key: 'payments.minDeposit', value: '10' },
+      { key: 'bots.autoEnabled', value: 'true' },
+      { key: 'bots.copyEnabled', value: 'true' },
+      { key: 'bots.aiTraderEnabled', value: 'true' },
+      { key: 'bots.defaultStake', value: '10' },
+      { key: 'bots.maxStake', value: '1000' },
+      { key: 'bots.minFrequencySeconds', value: '5' },
+      { key: 'bots.maxFrequencySeconds', value: '3600' },
+      { key: 'bots.aiTraderWinRate', value: '' },
     ],
     skipDuplicates: true,
   });
-  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '4' }, create: { key: 'seed_version', value: '4' } });
+  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '5' }, create: { key: 'seed_version', value: '5' } });
 
   console.log('Seed complete');
   console.log(`  admin : ${adminEmail} (password from SEED_ADMIN_PASSWORD)`);

@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-21T14:22:13.686Z",
-  "api": "http://localhost:3200",
-  "web": "http://localhost:3200",
-  "ports": "0.0.0.0:3000",
+  "generatedAt": "2026-12-22T10:52:23.843Z",
+  "api": "http://localhost:4000",
+  "web": "http://localhost:4000",
+  "ports": "0.0.0.0:4000\n0.0.0.0:3000",
   "versions": {
     "next": "15.1.6",
     "fastify": "5.2.1",
@@ -13,11 +13,11 @@
   "counts": {
     "copyTraders": 5,
     "instruments": 36,
-    "users": 5,
-    "trades": 22,
-    "transactions": 56,
-    "tickets": 3,
-    "telegramEvents": 62
+    "users": 7,
+    "trades": 26,
+    "transactions": 70,
+    "tickets": 5,
+    "telegramEvents": 159
   },
   "totals": {
     "pass": 72,
@@ -324,13 +324,13 @@
       "module": "5 · Browser",
       "check": "social markers visible",
       "status": "PASS",
-      "evidence": "4 markers visible: Darius4700, Ivy8043, David8563"
+      "evidence": "3 markers visible: Darius4700, Callen451, Kingston8757"
     },
     {
       "module": "5 · Browser",
       "check": "SELL/BUY ticket + account switch",
       "status": "PASS",
-      "evidence": "SELL=1, BUY=1, chip=\"D $9,972.44\""
+      "evidence": "SELL=1, BUY=1, chip=\"D $10,008.70\""
     },
     {
       "module": "5 · Browser",
@@ -378,13 +378,13 @@
       "module": "5 · Browser",
       "check": "active-trade card updates countdown/progress from live ticks",
       "status": "PASS",
-      "evidence": "remaining 5.0 s → 3.5 s, progress 0.32% → 30.62%"
+      "evidence": "remaining 5.0 s → 3.5 s, progress 0.36% → 30.84%"
     },
     {
       "module": "5 · Browser",
       "check": "active-trade card settles into brief result then disappears",
       "status": "PASS",
-      "evidence": "result=\"EUR/USD · BUY SETTLED LOST -$10.00 TRADE SETTLED\", activeGone=true, disappeared=true"
+      "evidence": "result=\"EUR/USD · BUY SETTLED WON +$8.20 TRADE SETTLED\", activeGone=true, disappeared=true"
     },
     {
       "module": "5 · Browser",
@@ -402,19 +402,19 @@
       "module": "5 · Browser",
       "check": "AI Trader modal start shows LIVE badge, red Stop, activity + stats",
       "status": "PASS",
-      "evidence": "stopBg=rgb(239, 68, 68), timestamp=true, stats=\"7 trades · 4W/3L · $2.80\", activatedLog=true"
+      "evidence": "stopBg=rgb(239, 68, 68), timestamp=true, stats=\"9 trades · 4W/5L · -$17.20\", activatedLog=true"
     },
     {
       "module": "5 · Browser",
       "check": "AI status bar shows LIVE + TRADE OPEN + direction/amount/indicator",
       "status": "PASS",
-      "evidence": "aboveTicket=true, text=\"AI Trader | LIVE | TRADE OPEN | BUY | $10.00 · MOMENTUM |  | Placing BUY $10.00 for 00:15\""
+      "evidence": "aboveTicket=true, text=\"AI Trader | LIVE | TRADE OPEN | SELL | $10.00 · EMA |  | Placing SELL $10.00 for 00:15\""
     },
     {
       "module": "5 · Browser",
       "check": "AI trade shows 15s active card + matching chart indicator label",
       "status": "PASS",
-      "evidence": "card15s=true, indicator=\"MOMENTUM\", chartLabel=\"MOMENTUM\""
+      "evidence": "card15s=true, indicator=\"EMA\", chartLabel=\"EMA\""
     },
     {
       "module": "5 · Browser",
@@ -426,7 +426,7 @@
       "module": "5 · Browser",
       "check": "broadcast composer present",
       "status": "PASS",
-      "evidence": "composer=1, broadcast buttons=16"
+      "evidence": "composer=1, broadcast buttons=18"
     },
     {
       "module": "5 · Browser",

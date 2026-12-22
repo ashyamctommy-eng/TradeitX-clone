@@ -90,8 +90,16 @@ function Inner() {
 
   const save = async (patch: Partial<Config>) => {
     if (!cfg) return;
+    const previous = cfg;
     setCfg({ ...cfg, ...patch });
-    await put('/auto-trade/config', patch).catch(() => {});
+    try {
+      await put('/auto-trade/config', patch);
+    } catch (e) {
+      setCfg(previous);
+      if ((e as Error).message === 'AUTO_BOTS_DISABLED') {
+        alert('Auto trading is temporarily disabled by the administrator.');
+      }
+    }
   };
 
   const toggleStrategy = (id: string) => {

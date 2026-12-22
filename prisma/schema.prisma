@@ -19,6 +19,10 @@ model Profile {
   preferredAccountType String   @default("real") // real | demo
   userType             String   @default("standard") // standard | vip | admin
   frozen               Boolean  @default(false)
+  suspendedAt          DateTime?
+  suspendedUntil       DateTime?
+  suspensionReason     String?
+  lastActiveAt         DateTime?
   kycRequired          Boolean  @default(false)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
@@ -75,6 +79,7 @@ model Transaction {
 
   @@index([userId, type])
   @@index([status])
+  @@index([type, reviewStage])
 }
 
 model Instrument {
@@ -139,6 +144,7 @@ model AiStrategy {
   name            String   @unique
   description     String
   winRate         Float
+  simulatedWinRate Float?
   targetYield     Float
   riskLevel       Int      @default(3)
   isActive        Boolean  @default(true)
@@ -165,6 +171,8 @@ model CopyTrader {
   followers     Int      @default(0)
   lastTradeMins Int      @default(15)
   verified      Boolean  @default(true)
+  isActive      Boolean  @default(true)
+  simulatedWinRate Float?
   sortOrder     Int      @default(0)
   createdAt     DateTime @default(now())
 

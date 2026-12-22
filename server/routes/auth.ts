@@ -6,6 +6,7 @@ import { COOKIE, signToken, requireUser, sessionCookieOptions, clearSessionCooki
 import { ensureBalances, getBalances } from '../money.js';
 import { market } from '../market.js';
 import { getAppSettings, getPublicSettings } from '../services/appSettings.js';
+import { resolveSuspension } from '../services/accountStatus.js';
 
 const creds = z.object({ email: z.string().email(), password: z.string().min(6) });
 
@@ -36,6 +37,7 @@ export async function authRoutes(app: FastifyInstance) {
     const settings = await getAppSettings();
     await ensureBalances(profile.id, settings.demoStartingBalance);
     await prisma.autoTradeConfig.create({ data: { userId: profile.id } });
+    await prisma.profile.update({ where: { id: profile.id }, data: { lastActiveAt: new Date() } }).catch(() => null);
 
     reply.setCookie(COOKIE, signToken(profile.id), sessionCookieOptions());
     return { id: profile.id, email: profile.email, username: profile.username, userType: profile.userType };
@@ -47,8 +49,18 @@ export async function authRoutes(app: FastifyInstance) {
     if (!profile) return reply.code(401).send({ error: 'INVALID_CREDENTIALS' });
     const ok = await bcrypt.compare(password, profile.passwordHash);
     if (!ok) return reply.code(401).send({ error: 'INVALID_CREDENTIALS' });
-    if (profile.frozen) return reply.code(403).send({ error: 'ACCOUNT_FROZEN' });
+    if (await resolveSuspension(profile)) {
+      return reply.code(403).send({
+        error: 'ACCOUNT_SUSPENDED',
+        reason: profile.suspensionReason,
+        suspendedUntil: profile.suspendedUntil?.toISOString() ?? null,
+        message: profile.suspensionReason
+          ? `Account suspended: ${profile.suspensionReason}`
+          : 'Account suspended',
+      });
+    }
 
+    await prisma.profile.update({ where: { id: profile.id }, data: { lastActiveAt: new Date() } }).catch(() => null);
     reply.setCookie(COOKIE, signToken(profile.id), sessionCookieOptions());
     return { id: profile.id, email: profile.email, username: profile.username, userType: profile.userType };
   });
@@ -71,6 +83,10 @@ export async function authRoutes(app: FastifyInstance) {
       preferredAccountType: profile.preferredAccountType,
       userType: profile.userType,
       frozen: profile.frozen,
+      suspendedAt: profile.suspendedAt?.toISOString() ?? null,
+      suspendedUntil: profile.suspendedUntil?.toISOString() ?? null,
+      suspensionReason: profile.suspensionReason,
+      lastActiveAt: profile.lastActiveAt?.toISOString() ?? null,
       kycRequired: profile.kycRequired,
       createdAt: profile.createdAt.toISOString(),
       balances: await getBalances(user.id),

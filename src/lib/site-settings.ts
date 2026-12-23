@@ -12,7 +12,7 @@ export const DEFAULT_ACCENT = '#FFCC00';
 
 export const DEFAULT_PUBLIC_SETTINGS: PublicSiteSettings = {
   siteName: 'Autopips',
-  supportEmail: 'support@autopipsmarkets.com',
+  supportEmail: 'support@autopipstrades.com',
   tagline: 'A world of markets. A platform of possibilities.',
   accentColor: DEFAULT_ACCENT,
   minDeposit: 10,

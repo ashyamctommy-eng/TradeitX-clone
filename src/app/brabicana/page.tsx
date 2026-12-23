@@ -42,7 +42,7 @@ const DEFAULT_SETTINGS: AdminSettings = {
   socialTradeMarkers: true,
   minDeposit: 10,
   siteName: 'Autopips',
-  supportEmail: 'support@autopipsmarkets.com',
+  supportEmail: 'support@autopipstrades.com',
   tagline: 'A world of markets. A platform of possibilities.',
   accentColor: '#FFCC00',
 };

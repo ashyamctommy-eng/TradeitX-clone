@@ -23,6 +23,27 @@ async function lockLegacyAccount(email: string, demoteAdmin: boolean) {
   console.log(`[seed] retired legacy account ${email}`);
 }
 
+const LEGACY_DOMAIN = 'autopipsmarkets.com';
+const CORRECT_DOMAIN = 'autopipstrades.com';
+const LEGACY_SUPPORT_EMAIL_DEFAULT = `support@${LEGACY_DOMAIN}`;
+
+/**
+ * Update stored settings that still hold the old published domain default.
+ * Admin-customised values are left untouched, even if they mention the old
+ * domain, because only the exact legacy default is migrated.
+ */
+async function migrateLegacyDomainDefaults() {
+  const rows = await prisma.appSetting.findMany({
+    where: { value: { contains: LEGACY_DOMAIN } },
+  });
+  for (const row of rows) {
+    if (row.value.trim().toLowerCase() !== LEGACY_SUPPORT_EMAIL_DEFAULT) continue;
+    const nextValue = row.value.replace(/autopipsmarkets\.com/gi, CORRECT_DOMAIN);
+    await prisma.appSetting.update({ where: { key: row.key }, data: { value: nextValue } });
+    console.log(`[seed] updated legacy domain default in ${row.key}`);
+  }
+}
+
 async function main() {
   const adminEmail = (env('SEED_ADMIN_EMAIL') || 'admin@tradeitx.com').toLowerCase();
   const adminUsername = env('SEED_ADMIN_USERNAME') || 'Brabicana';
@@ -257,7 +278,7 @@ async function main() {
   await prisma.appSetting.createMany({
     data: [
       { key: 'site.name', value: 'Autopips' },
-      { key: 'site.supportEmail', value: 'support@autopipsmarkets.com' },
+      { key: 'site.supportEmail', value: 'support@autopipstrades.com' },
       { key: 'site.tagline', value: 'A world of markets. A platform of possibilities.' },
       { key: 'site.accentColor', value: '#FFCC00' },
       { key: 'payments.minDeposit', value: '10' },
@@ -272,7 +293,8 @@ async function main() {
     ],
     skipDuplicates: true,
   });
-  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '5' }, create: { key: 'seed_version', value: '5' } });
+  await migrateLegacyDomainDefaults();
+  await prisma.appSetting.upsert({ where: { key: 'seed_version' }, update: { value: '6' }, create: { key: 'seed_version', value: '6' } });
 
   console.log('Seed complete');
   console.log(`  admin : ${adminEmail} (password from SEED_ADMIN_PASSWORD)`);

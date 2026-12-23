@@ -151,7 +151,7 @@ export function SettingsPanel({
               className="input border-white/10 bg-white/[0.05] text-white placeholder:text-white/25"
               value={form.supportEmail}
               maxLength={120}
-              placeholder="support@autopipsmarkets.com"
+              placeholder="support@autopipstrades.com"
               onChange={(e) => setForm({ ...form, supportEmail: e.target.value })}
               required
             />
